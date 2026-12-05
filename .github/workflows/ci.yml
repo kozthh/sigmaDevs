@@ -1,0 +1,27 @@
+name: Godot CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Godot headless
+        uses: godotengine/godot-actions/install-godot@master
+        with:
+          version: "4.x"
+
+      - name: Run Godot analysis
+        uses: godotengine/godot-actions/run-godot@master
+        with:
+          headless: true
+          project: "./"
+          command: "--validate"

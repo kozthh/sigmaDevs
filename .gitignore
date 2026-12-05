@@ -1,0 +1,16 @@
+# Godot project gitignore
+# See https://github.com/github/gitignore/blob/main/Godot.gitignore
+
+# User settings
+ user/
+
+# Generated settings
+ export/
+
+# Temporary files
+*.temp
+*.log
+
+# OS files
+.DS_Store
+Thumbs.db

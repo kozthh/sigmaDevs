@@ -1,0 +1,4 @@
+[project]
+name = "bloog-bound"
+version = "1.0"
+rendering/3d/flag/use_gi_cache = true

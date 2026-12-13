@@ -1,0 +1,19 @@
+[remap]
+
+importer="mp3"
+type="AudioStreamMP3"
+uid="uid://bufwiujwed14o"
+path="res://.godot/imported/Menu-1 BB.mp3-df0c8c0d455659f35a4c824a7348e893.mp3str"
+
+[deps]
+
+source_file="res://assets/audio/Menu-1 BB.mp3"
+dest_files=["res://.godot/imported/Menu-1 BB.mp3-df0c8c0d455659f35a4c824a7348e893.mp3str"]
+
+[params]
+
+loop=false
+loop_offset=0
+bpm=0
+beat_count=0
+bar_beats=4

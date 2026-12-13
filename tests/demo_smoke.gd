@@ -266,6 +266,10 @@ func _run_smoke_test() -> void:
 				_fail("Every room enemy should use an imported model image.")
 				return
 			var model_kind: String = enemy.get("model_kind")
+			if model_kind in ["fly", "slime", "skeleton", "worm", "flix"] and not tested_archetypes.has(model_kind):
+				if not _verify_enemy_walk_animation(enemy, room_model):
+					_fail("Animated enemies should advance walking spritesheet frames when moving.")
+					return
 			if model_kind != "flix" and not tested_archetypes.has(model_kind):
 				match model_kind:
 					"fly":
@@ -447,6 +451,25 @@ func _run_smoke_test() -> void:
 	await process_frame
 	print("Blood Bound demo smoke test passed.")
 	call_deferred("_quit_success")
+
+
+func _verify_enemy_walk_animation(enemy: Node, room_model: Sprite2D) -> bool:
+	if not room_model.region_enabled:
+		return false
+	enemy.set("animation_name", "idle")
+	enemy.set("animation_timer", 0.0)
+	enemy.set("hurt_anim_time", 0.0)
+	enemy.set("attack_state", "idle")
+	enemy.set("telegraph_time", 0.0)
+	enemy.set("velocity", Vector2(66.0, 0.0))
+	enemy.call("_update_enemy_animation", 0.016)
+	var first_walk_rect: Rect2 = room_model.region_rect
+	if enemy.get("animation_name") != "walk":
+		return false
+	enemy.call("_update_enemy_animation", 0.15)
+	var second_walk_rect: Rect2 = room_model.region_rect
+	enemy.set("velocity", Vector2.ZERO)
+	return second_walk_rect != first_walk_rect
 
 
 func _fail(message: String) -> void:

@@ -7,12 +7,54 @@ signal defeated(enemy: Node2D, dna_value: int)
 signal health_changed(current: float, maximum: float)
 
 const ENEMY_MODELS := {
-	"fly": preload("res://assets/models/enemies/infected_fly.png"),
-	"slime": preload("res://assets/models/enemies/infected_slime.png"),
-	"skeleton": preload("res://assets/models/enemies/bone_skeleton.png"),
-	"worm": preload("res://assets/models/enemies/infected_worm.png"),
-	"bomb_squad": preload("res://assets/models/enemies/bomb_squad.png"),
-	"flix": preload("res://assets/models/enemies/flix_boss.png")
+	"fly": preload("res://assets/models/enemies/infected_fly/walking/infected_fly_walk_1.png"),
+	"slime": preload("res://assets/models/enemies/infected_slime/walking/slimepng.png"),
+	"skeleton": preload("res://assets/models/enemies/bone_skeleton/walking/skeleton.png"),
+	"worm": preload("res://assets/models/enemies/infected_worm/wormpng.png"),
+	"bomb_squad": preload("res://assets/models/enemies/bomb_squad/runner/idle/bomb_squad.png"),
+	"flix": preload("res://assets/models/enemies/boss/flix/walking/flix_walk_1.png")
+}
+const ENEMY_SCALES := {
+	"fly": 0.20,
+	"slime": 0.22,
+	"skeleton": 0.24,
+	"worm": 0.28,
+	"bomb_squad": 0.59,
+	"flix": 0.95
+}
+const ENEMY_ANIMATIONS := {
+	"fly": {
+		"idle": {"frames": [Rect2(37, 37, 263, 260), Rect2(373, 37, 263, 260), Rect2(709, 37, 262, 260), Rect2(1040, 37, 268, 260)], "fps": 8.0, "loop": true},
+		"walk": {"frames": [Rect2(1366, 37, 301, 260), Rect2(1719, 37, 261, 260), Rect2(2037, 37, 285, 260), Rect2(2369, 37, 282, 260)], "fps": 10.0, "loop": true},
+		"attack": {"frames": [Rect2(28, 334, 274, 281), Rect2(368, 334, 274, 281), Rect2(701, 334, 275, 281), Rect2(1039, 334, 273, 281)], "fps": 8.0, "loop": true},
+		"hurt": {"frames": [Rect2(1350, 334, 310, 281), Rect2(1687, 334, 310, 281), Rect2(2040, 334, 290, 281), Rect2(2373, 334, 291, 281)], "fps": 12.0, "loop": false}
+	},
+	"slime": {
+		"idle": {"frames": [Rect2(31, 220, 267, 258), Rect2(367, 220, 268, 258), Rect2(694, 220, 289, 258), Rect2(1038, 220, 269, 258)], "fps": 6.0, "loop": true},
+		"walk": {"frames": [Rect2(1359, 220, 298, 258), Rect2(1720, 220, 225, 258), Rect2(2051, 220, 227, 258), Rect2(2366, 220, 302, 258)], "fps": 8.0, "loop": true},
+		"attack": {"frames": [Rect2(20, 644, 279, 246), Rect2(344, 644, 321, 246), Rect2(692, 644, 351, 246), Rect2(1044, 644, 261, 246)], "fps": 8.0, "loop": false},
+		"hurt": {"frames": [Rect2(1376, 644, 283, 246), Rect2(1714, 644, 286, 246), Rect2(2052, 644, 270, 246), Rect2(2377, 644, 284, 246)], "fps": 12.0, "loop": false}
+	},
+	"skeleton": {
+		"idle": {"frames": [Rect2(0, 0, 336, 378), Rect2(336, 0, 336, 378), Rect2(672, 0, 336, 378), Rect2(1008, 0, 336, 378)], "fps": 6.0, "loop": true},
+		"walk": {"frames": [Rect2(1344, 0, 336, 378), Rect2(1680, 0, 336, 378), Rect2(2016, 0, 336, 378), Rect2(2352, 0, 336, 378)], "fps": 8.0, "loop": true},
+		"attack": {"frames": [Rect2(0, 378, 336, 378), Rect2(336, 378, 336, 378), Rect2(672, 378, 336, 378)], "fps": 3.2, "loop": false},
+		"hurt": {"frames": [Rect2(1344, 378, 336, 378), Rect2(1680, 378, 336, 378), Rect2(2016, 378, 336, 378), Rect2(2352, 378, 336, 378)], "fps": 12.0, "loop": false}
+	},
+	"worm": {
+		"idle": {"frames": [Rect2(35, 82, 260, 212), Rect2(377, 82, 241, 212), Rect2(736, 82, 218, 212), Rect2(1068, 82, 218, 212)], "fps": 6.0, "loop": true},
+		"walk": {"frames": [Rect2(1381, 82, 263, 212), Rect2(1696, 82, 301, 212), Rect2(2028, 82, 312, 212), Rect2(2370, 82, 303, 212)], "fps": 8.0, "loop": true},
+		"attack": {"frames": [Rect2(59, 384, 215, 202), Rect2(341, 384, 327, 202), Rect2(686, 384, 312, 202), Rect2(1071, 384, 214, 202)], "fps": 8.0, "loop": false},
+		"burrow": {"frames": [Rect2(1346, 384, 330, 202), Rect2(1731, 384, 252, 202), Rect2(2048, 384, 278, 202), Rect2(2397, 384, 245, 202)], "fps": 9.0, "loop": false},
+		"hurt": {"frames": [Rect2(24, 701, 301, 168), Rect2(366, 701, 284, 168)], "fps": 10.0, "loop": false}
+	},
+	"flix": {
+		"idle": {"frames": [Rect2(69, 159, 251, 217), Rect2(392, 159, 253, 217), Rect2(715, 159, 252, 217), Rect2(1031, 159, 252, 217)], "fps": 6.0, "loop": true},
+		"walk": {"frames": [Rect2(1396, 159, 277, 217), Rect2(1716, 159, 276, 217), Rect2(2039, 159, 275, 217), Rect2(2377, 159, 255, 217)], "fps": 8.0, "loop": true},
+		"attack": {"frames": [Rect2(42, 663, 305, 214), Rect2(365, 663, 311, 214), Rect2(687, 663, 312, 214), Rect2(1008, 663, 311, 214)], "fps": 7.0, "loop": true},
+		"summon": {"frames": [Rect2(1389, 663, 324, 214), Rect2(1714, 663, 302, 214), Rect2(2016, 663, 339, 214), Rect2(2361, 663, 271, 214)], "fps": 7.0, "loop": true},
+		"hurt": {"frames": [Rect2(53, 1162, 264, 222), Rect2(378, 1162, 276, 222), Rect2(704, 1162, 276, 222), Rect2(1017, 1162, 279, 222)], "fps": 10.0, "loop": false}
+	}
 }
 
 var enemy_kind := "stalker"
@@ -36,6 +78,9 @@ var attack_state := "idle"
 var attack_timer := 0.0
 var attack_direction := Vector2.RIGHT
 var boss_attack_index := 0
+var animation_name := "idle"
+var animation_timer := 0.0
+var hurt_anim_time := 0.0
 
 
 func configure(kind: String, player_target: Node2D, visual_kind: String = "") -> void:
@@ -94,21 +139,13 @@ func _ready() -> void:
 	model_sprite = Sprite2D.new()
 	model_sprite.name = "ModelSprite"
 	model_sprite.texture = ENEMY_MODELS.get(model_kind) as Texture2D
-	model_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-	var visual_scale := 0.56
-	match model_kind:
-		"fly":
-			visual_scale = 0.48
-		"slime":
-			visual_scale = 0.53
-		"skeleton":
-			visual_scale = 0.62
-		"worm":
-			visual_scale = 0.62
-		"bomb_squad":
-			visual_scale = 0.59
-		"flix":
-			visual_scale = 0.58
+	var visual_scale: float = ENEMY_SCALES.get(model_kind, 0.56)
+	if ENEMY_ANIMATIONS.has(model_kind):
+		model_sprite.region_enabled = true
+		model_sprite.region_rect = ENEMY_ANIMATIONS[model_kind]["idle"]["frames"][0]
+		model_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	else:
+		model_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	model_sprite.scale = Vector2.ONE * visual_scale
 	add_child(model_sprite)
 	health_changed.emit(health, maximum_health)
@@ -128,19 +165,20 @@ func _physics_process(delta: float) -> void:
 	if is_boss:
 		_process_flix(delta, direction, distance)
 	else:
-		match model_kind:
-			"fly":
-				_process_fly(delta, direction, distance)
-			"slime":
-				_process_slime(delta, direction, distance)
-			"skeleton":
-				_process_skeleton(delta, direction, distance)
-			"worm":
-				_process_worm(delta, direction, distance)
-			"bomb_squad":
-				_process_bomb_squad(delta, direction, distance)
-			_:
-				velocity = direction * movement_speed
+		if model_kind == "fly":
+			_process_fly(delta, direction, distance)
+		elif model_kind == "slime":
+			_process_slime(delta, direction, distance)
+		elif model_kind == "skeleton":
+			_process_skeleton(delta, direction, distance)
+		elif model_kind == "worm":
+			_process_worm(delta, direction, distance)
+		elif model_kind == "bomb_squad":
+			_process_bomb_squad(delta, direction, distance)
+		else:
+			velocity = direction * movement_speed
+
+	_update_enemy_animation(delta)
 
 	if attack_state == "idle" or attack_state == "recover":
 		attack_cooldown -= delta
@@ -224,6 +262,51 @@ func _process_skeleton(delta: float, direction: Vector2, distance: float) -> voi
 	elif distance < 510.0 and attack_cooldown <= 0.0:
 		telegraph_time = 0.65
 		attack_state = "windup"
+
+
+func _resolve_animation_state() -> String:
+	if hurt_anim_time > 0.0:
+		return "hurt"
+	if is_boss:
+		if telegraph_time > 0.0:
+			if boss_attack_index == 2:
+				return "summon"
+			if boss_attack_index == 0:
+				return "attack"
+		if attack_state == "lunge":
+			return "walk"
+		return "walk" if velocity.length_squared() > 1.0 else "idle"
+	if model_kind == "worm" and attack_state == "burrow":
+		return "burrow"
+	if telegraph_time > 0.0 or attack_state in ["dive", "hop", "lunge", "recover"]:
+		return "attack"
+	if velocity.length_squared() > 1.0:
+		return "walk"
+	return "idle"
+
+
+func _update_enemy_animation(delta: float) -> void:
+	var animations: Dictionary = ENEMY_ANIMATIONS.get(model_kind, {})
+	if model_sprite == null or animations.is_empty():
+		return
+	hurt_anim_time = maxf(hurt_anim_time - delta, 0.0)
+	var next_animation := _resolve_animation_state()
+	if not animations.has(next_animation):
+		next_animation = "idle"
+
+	if next_animation != animation_name:
+		animation_name = next_animation
+		animation_timer = 0.0
+	else:
+		animation_timer += delta
+
+	var anim_data: Dictionary = animations[animation_name]
+	var frames: Array = anim_data["frames"]
+	var fps: float = anim_data["fps"]
+	var loop: bool = anim_data["loop"]
+	var raw_index := int(animation_timer * fps)
+	var frame_index := raw_index % frames.size() if loop else mini(raw_index, frames.size() - 1)
+	model_sprite.region_rect = frames[frame_index]
 
 
 func _process_worm(delta: float, direction: Vector2, distance: float) -> void:
@@ -310,22 +393,21 @@ func _process_flix(delta: float, direction: Vector2, distance: float) -> void:
 	if telegraph_time > 0.0:
 		telegraph_time -= delta
 		if telegraph_time <= 0.0:
-			match boss_attack_index:
-				0:
-					_fire_flix_scream(enraged)
-					attack_cooldown = 1.45 if enraged else 1.8
-				1:
-					attack_direction = direction
-					attack_state = "lunge"
-					attack_timer = 0.48
-					attack_cooldown = 0.75
-				2:
-					var positions: Array[Vector2] = [
-						(global_position + Vector2(-105.0, 12.0)).clamp(arena_min, arena_max),
-						(global_position + Vector2(105.0, 12.0)).clamp(arena_min, arena_max)
-					]
-					minions_requested.emit(positions)
-					attack_cooldown = 2.3 if enraged else 2.8
+			if boss_attack_index == 0:
+				_fire_flix_scream(enraged)
+				attack_cooldown = 1.45 if enraged else 1.8
+			elif boss_attack_index == 1:
+				attack_direction = direction
+				attack_state = "lunge"
+				attack_timer = 0.48
+				attack_cooldown = 0.75
+			elif boss_attack_index == 2:
+				var positions: Array[Vector2] = [
+					(global_position + Vector2(-105.0, 12.0)).clamp(arena_min, arena_max),
+					(global_position + Vector2(105.0, 12.0)).clamp(arena_min, arena_max)
+				]
+				minions_requested.emit(positions)
+				attack_cooldown = 2.3 if enraged else 2.8
 			boss_attack_index = (boss_attack_index + 1) % 3
 	elif attack_cooldown <= 0.0:
 		telegraph_time = 0.62 if enraged else 0.82
@@ -344,6 +426,7 @@ func take_damage(amount: float) -> void:
 		return
 	health = maxf(health - amount, 0.0)
 	damage_flash = 0.12
+	hurt_anim_time = 0.28
 	health_changed.emit(health, maximum_health)
 	if health <= 0.0:
 		defeated_once = true

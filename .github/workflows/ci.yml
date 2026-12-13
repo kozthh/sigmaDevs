@@ -22,3 +22,6 @@ jobs:
 
       - name: Run Godot analysis
         run: godot --headless --editor --path . --quit
+
+      - name: Run demo smoke test
+        run: godot --headless --path . --script res://tests/demo_smoke.gd

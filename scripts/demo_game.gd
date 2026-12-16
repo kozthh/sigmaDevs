@@ -6,16 +6,90 @@ const ProjectileActor = preload("res://scripts/projectile.gd")
 const DnaPickup = preload("res://scripts/dna_pickup.gd")
 const RoomLayouts = preload("res://scripts/room_layouts.gd")
 const MENU_MUSIC_PATH := "res://assets/audio/Menu-1 BB.mp3"
+const MENU_BACKGROUND := preload("res://assets/Home_Menu/background/backgroundpng.png")
+const HOME_PREVIEW_SHEET := preload("res://assets/Home_Menu/animation/homecharacterpng.png")
+const HOME_PREVIEW_FRAME_SIZE := Vector2(672.0, 756.0)
+const HOME_PREVIEW_FRAME_COLUMNS := 4
+const HOME_PREVIEW_FRAME_COUNT := 8
+const HOME_PREVIEW_DISPLAY_SIZE := Vector2(336.0, 378.0)
+const HOME_PREVIEW_FPS := 8.0
+const MENU_PREVIEW_TINT := Color("#ffb08a")
+const MENU_PLAY_HOTSPOT := Rect2(74.0, 366.0, 236.0, 48.0)
+const MENU_CHARACTERS_HOTSPOT := Rect2(74.0, 445.0, 236.0, 53.0)
 
 const ARENA := Rect2(64.0, 100.0, 1152.0, 560.0)
-const DNA_COST := 5
 const DOOR_POSITION := Vector2(640.0, 128.0)
+const GRADUAL_ROOM_COUNTS := {2: 15, 3: 20}
+const GRADUAL_SPAWN_MODELS := ["fly", "slime", "skeleton", "worm", "bomb_squad"]
+const GRADUAL_SPAWN_BATCH_MIN := 1
+const GRADUAL_SPAWN_BATCH_MAX := 3
+const GRADUAL_SPAWN_INTERVAL_MIN := 2.0
+const GRADUAL_SPAWN_INTERVAL_MAX := 4.0
+const GRADUAL_SPAWN_WARNING_TIME := 0.8
+const GRADUAL_SPAWN_CAP := 6
+const GRADUAL_SPAWN_PLAYER_CLEARANCE := 160.0
+const GRADUAL_SPAWN_OBSTACLE_MARGIN := 30.0
+const GRADUAL_SPAWN_CORNERS := [
+	Vector2(110.0, 146.0),
+	Vector2(1170.0, 146.0),
+	Vector2(110.0, 614.0),
+	Vector2(1170.0, 614.0)
+]
+const GRADUAL_SPAWN_SEED_SALT := 15485863
+const MUTATION_SLOT_LIMIT := 2
+const REWARD_OFFER_COUNT := 3
+const BLOOD_SIP_COST := 2
+const MUTATION_POOL := {
+	"splinter": {
+		"name": "SPLINTERED BLOOD",
+		"cost": 5,
+		"effect": "Shots split into three with reduced damage.",
+		"characters": ["The Fused"],
+		"kind": "spread"
+	},
+	"leech": {
+		"name": "FLESH KNIT",
+		"cost": 5,
+		"effect": "Heal 1 heart whenever you slay an enemy.",
+		"characters": ["The Fused", "The Ripper"],
+		"kind": "leech"
+	},
+	"bone_plating": {
+		"name": "BONE PLATING",
+		"cost": 6,
+		"effect": "Gain 1 max heart and restore 1 heart.",
+		"characters": ["The Fused", "The Ripper"],
+		"kind": "bone_plating"
+	},
+	"quick_nerves": {
+		"name": "QUICK NERVES",
+		"cost": 4,
+		"effect": "Move 15% faster.",
+		"characters": ["The Fused", "The Ripper"],
+		"kind": "quick_nerves"
+	},
+	"frenzy": {
+		"name": "FRENZY",
+		"cost": 5,
+		"effect": "Attack 20% faster.",
+		"characters": ["The Fused", "The Ripper"],
+		"kind": "frenzy"
+	}
+}
 const LOADING_DURATION := 0.75
 const LOADING_TIPS := [
 	"Devour enemies to collect their DNA",
 	"Spend DNA on items, or mutate with it",
 	"The same seed always builds the same map"
 ]
+const BOMB_SQUAD_EXPLOSION_TEXTURE := preload("res://assets/models/enemies/bomb_squad/runner/explosion/bombexplodePNG.png")
+const BOMB_SQUAD_EXPLOSION_FRAMES := [
+	Rect2(103, 77, 198, 207), Rect2(409, 74, 233, 223), Rect2(746, 125, 250, 195), Rect2(1094, 124, 218, 218),
+	Rect2(1397, 75, 239, 262), Rect2(1738, 44, 225, 294), Rect2(2075, 56, 230, 297), Rect2(2374, 44, 291, 319),
+	Rect2(33, 457, 262, 258), Rect2(351, 438, 303, 297), Rect2(684, 414, 312, 337), Rect2(1013, 412, 308, 352),
+	Rect2(1361, 463, 283, 247), Rect2(1702, 428, 290, 289), Rect2(2037, 426, 286, 293), Rect2(2379, 444, 286, 296)
+]
+const BOMB_SQUAD_EXPLOSION_FPS := 18.0
 
 var game_state := "menu"
 var player: PlayerActor
@@ -31,6 +105,12 @@ var mutations_purchased := 0
 var hazard_cooldown := 0.0
 var door_open := false
 var title_panel: Control
+var menu_preview_sprite: TextureRect
+var menu_preview_frames: Array[AtlasTexture] = []
+var menu_preview_index := 0
+var menu_preview_time := 0.0
+var menu_character_label: Label
+var menu_character_stats: Label
 var hud_panel: PanelContainer
 var reward_panel: Control
 var loading_overlay: Control
@@ -51,12 +131,23 @@ var hud_status: Label
 var hud_room: Label
 var hud_hint: Label
 var reward_status: Label
-var mutation_one_button: Button
-var mutation_two_button: Button
+var offered_mutations: Array[String] = []
+var blood_sip_used := false
+var mutation_buttons: Array[Button] = []
+var blood_sip_button: Button
+var continue_button: Button
 var end_title: Label
 var end_body: Label
 var menu_music: AudioStreamPlayer
 var boss_enemy: EnemyActor
+var gradual_total := 0
+var gradual_spawned := 0
+var gradual_plan: Array[Dictionary] = []
+var gradual_wave_index := 0
+var gradual_wave_pending: Array[Dictionary] = []
+var spawn_warnings: Array[Dictionary] = []
+var gradual_spawn_timer := 0.0
+var explosion_effects: Array[Dictionary] = []
 var decor_marks: Array[Vector2] = []
 var room_floor_texture: Texture2D
 var room_collision_root: Node2D
@@ -85,12 +176,15 @@ func _ready() -> void:
 
 
 func _process(delta: float) -> void:
+	if game_state != "paused":
+		_update_explosion_effects(delta)
 	if loading_overlay.visible:
 		var elapsed := float(Time.get_ticks_msec() - loading_started_at) / 1000.0
 		loading_progress = minf(elapsed / LOADING_DURATION * 100.0, 98.0)
 		_update_loading_screen()
 		return
 	if game_state == "menu":
+		_update_menu_preview(delta)
 		return
 	if game_state == "clear":
 		_collect_dna()
@@ -99,12 +193,14 @@ func _process(delta: float) -> void:
 		return
 	if game_state == "reward":
 		_collect_dna()
+		_refresh_reward_buttons()
 		_update_hud()
 		return
 	if game_state != "playing":
 		return
 
 	hazard_cooldown = maxf(hazard_cooldown - delta, 0.0)
+	_update_gradual_spawning(delta)
 	_collect_dna()
 	_update_projectile_hits()
 	_check_enemy_contact()
@@ -126,9 +222,6 @@ func _draw() -> void:
 	draw_rect(Rect2(Vector2.ZERO, Vector2(1280.0, 720.0)), Color("#100b10"))
 
 	if game_state == "menu":
-		for index in range(12):
-			var red := Color(0.35, 0.025, 0.065, 0.08)
-			draw_circle(Vector2(640.0, 265.0), 85.0 + float(index) * 22.0, red)
 		return
 
 	if room_floor_texture != null:
@@ -169,6 +262,14 @@ func _draw() -> void:
 		for index in range(5):
 			var angle := float(index) * TAU / 5.0
 			draw_circle(hazard + Vector2.RIGHT.rotated(angle) * hazard_radius * 0.48, 4.0, Color(0.94, 0.2, 0.26, 0.7))
+
+	for warning: Dictionary in spawn_warnings:
+		var marker: Vector2 = warning["position"]
+		var pulse := 0.5 + 0.5 * sin(float(Time.get_ticks_msec()) * 0.012)
+		draw_circle(marker, 30.0, Color(0.9, 0.1, 0.2, 0.12 + pulse * 0.12))
+		draw_arc(marker, 28.0 + pulse * 6.0, 0.0, TAU, 28, Color("#ff5762"), 3.0, true)
+		draw_line(marker - Vector2(10.0, 0.0), marker + Vector2(10.0, 0.0), Color("#ffd16b"), 2.0)
+		draw_line(marker - Vector2(0.0, 10.0), marker + Vector2(0.0, 10.0), Color("#ffd16b"), 2.0)
 
 	draw_rect(Rect2(598.0, 96.0, 84.0, 20.0), Color("#35151e"))
 	draw_rect(Rect2(610.0, 96.0, 60.0, 22.0), Color("#100b10") if door_open else Color("#c44350"))
@@ -225,46 +326,12 @@ func _build_interface() -> void:
 	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	layer.add_child(root)
 
-	title_panel = _make_center_panel(root, Vector2(560.0, 570.0))
-	var title_box := title_panel.get_child(1).get_child(0).get_child(0) as VBoxContainer
-	title_box.add_child(_make_label("BLOOD BOUND", 48, Color("#f4d8d0")))
-	title_box.add_child(_make_label("THE FIRST DESCENT", 15, Color("#df4b59")))
-	title_box.add_child(_make_spacer(18.0))
-	title_box.add_child(_make_label("Choose your surviving personality", 17, Color("#d3b5b2")))
-
-	character_select = OptionButton.new()
-	character_select.add_item("THE FUSED  |  3 hearts  |  Tears of Blood", 0)
-	character_select.add_item("THE RIPPER  |  2 hearts  |  Spine Sword Chainsaw", 1)
-	character_select.custom_minimum_size.y = 46.0
-	_style_option(character_select)
-	title_box.add_child(character_select)
-
-	var seed_label := _make_label("RUN SEED  (same seed = same room order)", 14, Color("#c39395"))
-	title_box.add_child(seed_label)
-	seed_edit = LineEdit.new()
-	seed_edit.text = str(run_seed)
-	seed_edit.placeholder_text = "Enter a whole number"
-	seed_edit.custom_minimum_size.y = 42.0
-	seed_edit.alignment = HORIZONTAL_ALIGNMENT_CENTER
-	seed_edit.add_theme_color_override("font_color", Color("#f5e4d7"))
-	seed_edit.add_theme_color_override("font_placeholder_color", Color("#876c71"))
-	seed_edit.add_theme_stylebox_override("normal", _stylebox(Color("#170f15"), Color("#57303b"), 2, 5))
-	seed_edit.add_theme_stylebox_override("focus", _stylebox(Color("#1b1118"), Color("#c84a57"), 2, 5))
-	title_box.add_child(seed_edit)
-
-	menu_error_label = _make_label("", 13, Color("#ff8c91"))
-	title_box.add_child(menu_error_label)
-	var start_button := _make_button("DESCEND", 20)
-	start_button.pressed.connect(_start_run)
-	title_box.add_child(start_button)
-	title_box.add_child(_make_label("WASD / ARROWS MOVE   |   MOUSE AIM + FIRE", 13, Color("#b5989b")))
-	title_box.add_child(_make_label("SPACE MELEE   |   WALK TO OPEN DOOR   |   E DESCEND", 13, Color("#b5989b")))
-	title_box.add_child(_make_label("DNA from the fallen can be spent on mutations.", 13, Color("#8f777c")))
+	_build_title_screen(root)
 
 	hud_panel = PanelContainer.new()
 	hud_panel.position = Vector2(18.0, 16.0)
-	hud_panel.custom_minimum_size = Vector2(300.0, 100.0)
-	hud_panel.size = Vector2(300.0, 100.0)
+	hud_panel.custom_minimum_size = Vector2(470.0, 100.0)
+	hud_panel.size = Vector2(470.0, 100.0)
 	hud_panel.add_theme_stylebox_override("panel", _stylebox(Color(0.035, 0.025, 0.03, 0.9), Color("#63444a"), 2, 2))
 	root.add_child(hud_panel)
 	hud_panel.visible = false
@@ -274,28 +341,26 @@ func _build_interface() -> void:
 	hud_panel.add_child(hud_box)
 	var portrait := TextureRect.new()
 	portrait.name = "HudPortrait"
-	var portrait_texture := AtlasTexture.new()
-	portrait_texture.atlas = preload("res://assets/models/characters/the_fused.png")
-	portrait_texture.region = Rect2(1.0, 20.0, 158.0, 139.0)
-	portrait.texture = portrait_texture
+	var idle_start: Vector2i = PlayerActor.CHARACTER_ANIMATION_STARTS["idle"]
+	portrait.texture = PlayerActor.atlas_frame(PlayerActor.CHARACTER_SHEET, PlayerActor.character_frame_region(idle_start, 0))
 	portrait.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	portrait.custom_minimum_size = Vector2(64.0, 76.0)
 	hud_box.add_child(portrait)
 	var hud_text := VBoxContainer.new()
 	hud_text.add_theme_constant_override("separation", 1)
-	hud_text.custom_minimum_size = Vector2(190.0, 68.0)
+	hud_text.custom_minimum_size = Vector2(360.0, 68.0)
 	hud_text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	hud_box.add_child(hud_text)
 	hud_status = _make_label("♥ ♥ ♥", 22, Color("#e84b55"))
 	hud_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	hud_status.autowrap_mode = TextServer.AUTOWRAP_OFF
-	hud_status.custom_minimum_size = Vector2(190.0, 34.0)
+	hud_status.custom_minimum_size = Vector2(360.0, 34.0)
 	hud_text.add_child(hud_status)
 	hud_room = _make_label("DNA 00   |   ROOM 1 / 4", 13, Color("#eadbd2"))
 	hud_room.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	hud_room.autowrap_mode = TextServer.AUTOWRAP_OFF
-	hud_room.custom_minimum_size = Vector2(190.0, 24.0)
+	hud_room.custom_minimum_size = Vector2(360.0, 24.0)
 	hud_text.add_child(hud_room)
 
 	var room_title := _make_label("", 20, Color("#f0d7cb"))
@@ -314,22 +379,27 @@ func _build_interface() -> void:
 	root.add_child(hud_hint)
 	hud_hint.visible = false
 
-	reward_panel = _make_center_panel(root, Vector2(600.0, 400.0))
+	reward_panel = _make_center_panel(root, Vector2(680.0, 600.0))
 	var reward_box := reward_panel.get_child(1).get_child(0).get_child(0) as VBoxContainer
 	reward_box.add_child(_make_label("ROOM CLEARED", 28, Color("#f4d8d0")))
-	reward_box.add_child(_make_label("The infection offers a mutation. Spend 5 DNA.", 15, Color("#c9a9a8")))
+	reward_box.add_child(_make_label("The infection offers 3 mutations. DNA carries between rooms.", 15, Color("#c9a9a8")))
 	reward_status = _make_label("DNA: 00  |  MUTATION SLOTS: 0 / 2", 15, Color("#e8bf9a"))
 	reward_box.add_child(reward_status)
-	mutation_one_button = _make_button("SPLINTERED BLOOD  |  5 DNA", 15)
-	mutation_one_button.pressed.connect(_purchase_mutation.bind("splinter"))
-	reward_box.add_child(mutation_one_button)
-	mutation_two_button = _make_button("FLESH KNIT  |  5 DNA", 15)
-	mutation_two_button.pressed.connect(_purchase_mutation.bind("leech"))
-	reward_box.add_child(mutation_two_button)
-	reward_box.add_child(_make_label("One choice per room. Choices change how you fight.", 13, Color("#b5989b")))
-	var descend_button := _make_button("DESCEND  (E)", 18)
-	descend_button.pressed.connect(_next_room)
-	reward_box.add_child(descend_button)
+	mutation_buttons.clear()
+	for index in range(REWARD_OFFER_COUNT):
+		var mutation_button := _make_button("", 15)
+		mutation_button.custom_minimum_size = Vector2(0.0, 78.0)
+		mutation_button.pressed.connect(_on_mutation_button_pressed.bind(index))
+		reward_box.add_child(mutation_button)
+		mutation_buttons.append(mutation_button)
+	blood_sip_button = _make_button("", 15)
+	blood_sip_button.custom_minimum_size = Vector2(0.0, 78.0)
+	blood_sip_button.pressed.connect(_purchase_blood_sip)
+	reward_box.add_child(blood_sip_button)
+	reward_box.add_child(_make_label("Mutation slots: 2 per run. Blood Sip: once per room.", 13, Color("#b5989b")))
+	continue_button = _make_button("CONTINUE  (E)", 18)
+	continue_button.pressed.connect(_next_room)
+	reward_box.add_child(continue_button)
 	reward_panel.visible = false
 
 	pause_panel = _make_center_panel(root, Vector2(460.0, 260.0))
@@ -418,6 +488,214 @@ func _build_interface() -> void:
 	loading_timer.wait_time = LOADING_DURATION
 	loading_timer.timeout.connect(_finish_loading_screen)
 	add_child(loading_timer)
+
+
+func _build_title_screen(parent: Control) -> void:
+	title_panel = Control.new()
+	title_panel.name = "TitlePanel"
+	title_panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	title_panel.process_mode = Node.PROCESS_MODE_ALWAYS
+	parent.add_child(title_panel)
+
+	var background := TextureRect.new()
+	background.name = "HomeBackground"
+	background.texture = MENU_BACKGROUND
+	background.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	background.stretch_mode = TextureRect.STRETCH_SCALE
+	background.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	background.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	background.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	title_panel.add_child(background)
+
+	var hotspots := Control.new()
+	hotspots.name = "MenuHotspots"
+	hotspots.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hotspots.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	title_panel.add_child(hotspots)
+	var play_hotspot := _make_menu_hotspot("PlayHotspot", MENU_PLAY_HOTSPOT)
+	play_hotspot.pressed.connect(_start_run)
+	hotspots.add_child(play_hotspot)
+	var characters_hotspot := _make_menu_hotspot("CharactersHotspot", MENU_CHARACTERS_HOTSPOT)
+	characters_hotspot.pressed.connect(_cycle_character)
+	hotspots.add_child(characters_hotspot)
+
+	var side_margin := MarginContainer.new()
+	side_margin.name = "MenuSidePanel"
+	side_margin.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	side_margin.offset_left = -370.0
+	side_margin.offset_right = -16.0
+	side_margin.offset_top = 18.0
+	side_margin.offset_bottom = 706.0
+	title_panel.add_child(side_margin)
+
+	var side_box := VBoxContainer.new()
+	side_box.name = "MenuSideBox"
+	side_box.add_theme_constant_override("separation", 10)
+	side_margin.add_child(side_box)
+
+	var seed_card := PanelContainer.new()
+	seed_card.name = "SeedCard"
+	seed_card.custom_minimum_size = Vector2(288.0, 154.0)
+	seed_card.size_flags_horizontal = Control.SIZE_SHRINK_END
+	seed_card.add_theme_stylebox_override("panel", _stylebox(Color(0.03, 0.008, 0.012, 0.9), Color("#7b3b47"), 2, 10))
+	side_box.add_child(seed_card)
+	var seed_box := VBoxContainer.new()
+	seed_box.add_theme_constant_override("separation", 5)
+	seed_card.add_child(seed_box)
+	seed_box.add_child(_make_label("RUN SEED", 18, Color("#f4d8d0")))
+	seed_box.add_child(_make_label("Same seed = same room order", 12, Color("#c39395")))
+	var seed_row := HBoxContainer.new()
+	seed_row.add_theme_constant_override("separation", 8)
+	seed_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	seed_box.add_child(seed_row)
+	seed_edit = LineEdit.new()
+	seed_edit.name = "SeedEdit"
+	seed_edit.text = str(run_seed)
+	seed_edit.placeholder_text = "Whole number"
+	seed_edit.custom_minimum_size.y = 42.0
+	seed_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	seed_edit.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	seed_edit.add_theme_color_override("font_color", Color("#f5e4d7"))
+	seed_edit.add_theme_color_override("font_placeholder_color", Color("#876c71"))
+	seed_edit.add_theme_stylebox_override("normal", _stylebox(Color("#170f15"), Color("#57303b"), 2, 5))
+	seed_edit.add_theme_stylebox_override("focus", _stylebox(Color("#1b1118"), Color("#c84a57"), 2, 5))
+	seed_edit.text_submitted.connect(_on_seed_submitted)
+	seed_row.add_child(seed_edit)
+	var randomize_button := _make_button("RANDOM", 12)
+	randomize_button.name = "SeedRandomizeButton"
+	randomize_button.custom_minimum_size = Vector2(84.0, 42.0)
+	randomize_button.pressed.connect(_randomize_seed)
+	seed_row.add_child(randomize_button)
+	menu_error_label = _make_label("", 12, Color("#ff8c91"))
+	menu_error_label.name = "MenuErrorLabel"
+	menu_error_label.custom_minimum_size = Vector2(0.0, 18.0)
+	seed_box.add_child(menu_error_label)
+
+	var preview_box := VBoxContainer.new()
+	preview_box.name = "PreviewCard"
+	preview_box.add_theme_constant_override("separation", 2)
+	preview_box.size_flags_horizontal = Control.SIZE_SHRINK_END
+	side_box.add_child(preview_box)
+	menu_character_label = _make_label("THE FUSED", 23, Color("#f4d8d0"))
+	menu_character_label.name = "PreviewCharacterName"
+	preview_box.add_child(menu_character_label)
+	menu_character_stats = _make_label("3 HEARTS  |  TEARS OF BLOOD", 12, Color("#d3b5b2"))
+	menu_character_stats.name = "PreviewCharacterStats"
+	preview_box.add_child(menu_character_stats)
+
+	var stage := Control.new()
+	stage.name = "PreviewStage"
+	stage.custom_minimum_size = Vector2(354.0, 412.0)
+	preview_box.add_child(stage)
+
+	var shadow := Panel.new()
+	shadow.name = "PreviewShadow"
+	shadow.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	shadow.position = Vector2(27.0, 356.0)
+	shadow.size = Vector2(300.0, 42.0)
+	shadow.add_theme_stylebox_override("panel", _stylebox(Color(0.0, 0.0, 0.0, 0.38), Color(0.0, 0.0, 0.0, 0.0), 0, 999))
+	stage.add_child(shadow)
+
+	var pedestal := Panel.new()
+	pedestal.name = "PreviewPedestal"
+	pedestal.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pedestal.position = Vector2(77.0, 366.0)
+	pedestal.size = Vector2(200.0, 28.0)
+	pedestal.add_theme_stylebox_override("panel", _stylebox(Color(0.035, 0.008, 0.012, 0.9), Color(0.65, 0.2, 0.23, 0.65), 1, 999))
+	stage.add_child(pedestal)
+
+	var preview_center := CenterContainer.new()
+	preview_center.name = "PreviewCenter"
+	preview_center.position = Vector2(9.0, 0.0)
+	preview_center.size = Vector2(336.0, 378.0)
+	preview_center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	stage.add_child(preview_center)
+	menu_preview_sprite = TextureRect.new()
+	menu_preview_sprite.name = "PreviewCharacter"
+	menu_preview_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	menu_preview_sprite.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	menu_preview_sprite.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	menu_preview_sprite.custom_minimum_size = HOME_PREVIEW_DISPLAY_SIZE
+	menu_preview_sprite.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	preview_center.add_child(menu_preview_sprite)
+
+	preview_box.add_child(_make_label("CLICK PLAY TO DESCEND  |  CHARACTERS TO SWITCH", 11, Color("#b5989b")))
+
+	menu_preview_frames.clear()
+	for frame_index in range(HOME_PREVIEW_FRAME_COUNT):
+		var column := frame_index % HOME_PREVIEW_FRAME_COLUMNS
+		var row := frame_index / HOME_PREVIEW_FRAME_COLUMNS
+		var frame_position := Vector2(float(column), float(row)) * HOME_PREVIEW_FRAME_SIZE
+		menu_preview_frames.append(PlayerActor.atlas_frame(HOME_PREVIEW_SHEET, Rect2(frame_position, HOME_PREVIEW_FRAME_SIZE)))
+	menu_preview_index = 0
+	menu_preview_time = 0.0
+	if not menu_preview_frames.is_empty():
+		menu_preview_sprite.texture = menu_preview_frames[0]
+
+	character_select = OptionButton.new()
+	character_select.name = "CharacterSelect"
+	character_select.add_item("THE FUSED  |  3 hearts  |  Tears of Blood", 0)
+	character_select.add_item("THE RIPPER  |  2 hearts  |  Spine Sword Chainsaw", 1)
+	character_select.custom_minimum_size.y = 46.0
+	_style_option(character_select)
+	character_select.visible = false
+	character_select.item_selected.connect(_on_character_selected)
+	title_panel.add_child(character_select)
+	_sync_menu_selection()
+
+
+func _make_menu_hotspot(node_name: String, bounds: Rect2) -> Button:
+	var hotspot := Button.new()
+	hotspot.name = node_name
+	hotspot.position = bounds.position
+	hotspot.size = bounds.size
+	hotspot.focus_mode = Control.FOCUS_NONE
+	hotspot.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	hotspot.add_theme_stylebox_override("normal", _stylebox(Color(0.0, 0.0, 0.0, 0.0), Color(0.0, 0.0, 0.0, 0.0), 0, 8))
+	hotspot.add_theme_stylebox_override("hover", _stylebox(Color(0.35, 0.03, 0.05, 0.16), Color("#e15a62"), 2, 8))
+	hotspot.add_theme_stylebox_override("pressed", _stylebox(Color(0.2, 0.02, 0.03, 0.28), Color("#ff7a80"), 2, 8))
+	hotspot.add_theme_stylebox_override("focus", _stylebox(Color(0.0, 0.0, 0.0, 0.0), Color(0.0, 0.0, 0.0, 0.0), 0, 8))
+	return hotspot
+
+
+func _on_seed_submitted(_new_text: String) -> void:
+	_start_run()
+
+
+func _randomize_seed() -> void:
+	seed_edit.text = str(randi_range(1, 999999))
+	menu_error_label.text = ""
+
+
+func _cycle_character() -> void:
+	character_select.select((character_select.get_selected_id() + 1) % character_select.item_count)
+	_sync_menu_selection()
+
+
+func _on_character_selected(_index: int) -> void:
+	_sync_menu_selection()
+
+
+func _sync_menu_selection() -> void:
+	if character_select == null:
+		return
+	var is_ripper := character_select.get_selected_id() == 1
+	if menu_character_label != null:
+		menu_character_label.text = "THE RIPPER" if is_ripper else "THE FUSED"
+	if menu_character_stats != null:
+		menu_character_stats.text = "2 HEARTS  |  SPINE SWORD CHAINSAW" if is_ripper else "3 HEARTS  |  TEARS OF BLOOD"
+	if menu_preview_sprite != null:
+		menu_preview_sprite.modulate = MENU_PREVIEW_TINT if is_ripper else Color.WHITE
+
+
+func _update_menu_preview(delta: float) -> void:
+	if game_state != "menu" or menu_preview_frames.is_empty() or menu_preview_sprite == null:
+		return
+	menu_preview_time += delta
+	var frame_index := int(menu_preview_time * HOME_PREVIEW_FPS) % menu_preview_frames.size()
+	if frame_index != menu_preview_index:
+		menu_preview_index = frame_index
+		menu_preview_sprite.texture = menu_preview_frames[menu_preview_index]
 
 
 func _make_loading_backdrop() -> Texture2D:
@@ -540,6 +818,8 @@ func _start_run() -> void:
 	run_seed = seed_edit.text.strip_edges().to_int()
 	dna = 0
 	mutations_purchased = 0
+	offered_mutations.clear()
+	blood_sip_used = false
 	rooms = RoomLayouts.for_seed(run_seed)
 	room_index = 0
 	game_state = "playing"
@@ -550,6 +830,7 @@ func _start_run() -> void:
 	end_panel.visible = false
 	hud_panel.visible = true
 	menu_music.stop()
+	_reset_gradual_spawning()
 	_clear_entities()
 
 	if player == null or not is_instance_valid(player):
@@ -577,6 +858,7 @@ func _start_run() -> void:
 func _return_to_menu() -> void:
 	get_tree().paused = false
 	game_state = "menu"
+	_reset_gradual_spawning()
 	_clear_entities()
 	if is_instance_valid(player):
 		player.queue_free()
@@ -591,6 +873,12 @@ func _return_to_menu() -> void:
 	pause_panel.visible = false
 	end_panel.visible = false
 	title_panel.visible = true
+	menu_error_label.text = ""
+	menu_preview_index = 0
+	menu_preview_time = 0.0
+	if menu_preview_sprite != null and not menu_preview_frames.is_empty():
+		menu_preview_sprite.texture = menu_preview_frames[0]
+	_sync_menu_selection()
 	var room_title := get_node_or_null("CanvasLayer/Control/RoomTitle") as Label
 	if room_title != null:
 		room_title.visible = false
@@ -613,6 +901,7 @@ func _load_room(index: int) -> void:
 		projectiles.clear()
 	room_index = index
 	active_room = rooms[room_index]
+	_reset_gradual_spawning()
 	room_floor_texture = _make_room_floor_texture(run_seed ^ ((room_index + 1) * 7919))
 	door_open = false
 	_build_room_collision()
@@ -628,19 +917,11 @@ func _load_room(index: int) -> void:
 	player.velocity = Vector2.ZERO
 	player.set_physics_process(true)
 	for spawn: Dictionary in active_room.get("enemies", []):
-		var enemy := EnemyActor.new()
-		enemy.process_mode = Node.PROCESS_MODE_PAUSABLE
-		enemy.configure(str(spawn.get("kind", "stalker")), player, str(spawn.get("model", "")))
-		enemy.global_position = spawn.get("position", Vector2(640.0, 240.0))
-		enemy.fire_requested.connect(_on_enemy_fire)
-		enemy.minions_requested.connect(_on_boss_minions_requested)
-		enemy.explosion_requested.connect(_on_enemy_explosion)
-		enemy.defeated.connect(_on_enemy_defeated)
-		enemy.health_changed.connect(_on_enemy_health_changed)
-		add_child(enemy)
-		enemies.append(enemy)
-		if enemy.is_boss:
-			boss_enemy = enemy
+		var spawn_kind := str(spawn.get("kind", "stalker"))
+		if _is_gradual_room() and spawn_kind != "guardian":
+			continue
+		_spawn_enemy(spawn_kind, str(spawn.get("model", "")), spawn.get("position", Vector2(640.0, 240.0)))
+	_start_gradual_spawning()
 
 	var room_title := get_node_or_null("CanvasLayer/Control/RoomTitle") as Label
 	if room_title != null:
@@ -649,6 +930,209 @@ func _load_room(index: int) -> void:
 	hud_hint.visible = true
 	_update_hud()
 	queue_redraw()
+
+
+func _spawn_enemy(kind: String, model: String, spawn_position: Vector2, as_minion: bool = false) -> EnemyActor:
+	var enemy := EnemyActor.new()
+	enemy.process_mode = Node.PROCESS_MODE_PAUSABLE
+	enemy.configure(kind, player, model)
+	enemy.set_room_obstacles(active_room.get("obstacles", []))
+	enemy.is_minion = as_minion
+	enemy.global_position = spawn_position
+	enemy.fire_requested.connect(_on_enemy_fire)
+	enemy.minions_requested.connect(_on_boss_minions_requested)
+	enemy.explosion_requested.connect(_on_enemy_explosion)
+	enemy.defeated.connect(_on_enemy_defeated)
+	enemy.health_changed.connect(_on_enemy_health_changed)
+	add_child(enemy)
+	enemies.append(enemy)
+	if enemy.is_boss:
+		boss_enemy = enemy
+	return enemy
+
+
+func _is_gradual_room() -> bool:
+	return GRADUAL_ROOM_COUNTS.has(room_index)
+
+
+func _reset_gradual_spawning() -> void:
+	gradual_total = 0
+	gradual_spawned = 0
+	gradual_plan.clear()
+	gradual_wave_index = 0
+	gradual_wave_pending.clear()
+	spawn_warnings.clear()
+	gradual_spawn_timer = 0.0
+
+
+func _start_gradual_spawning() -> void:
+	if not _is_gradual_room():
+		return
+	gradual_total = int(GRADUAL_ROOM_COUNTS[room_index])
+	gradual_plan = _build_gradual_plan(room_index)
+	gradual_spawn_timer = float(gradual_plan[0]["delay"]) if not gradual_plan.is_empty() else 0.0
+
+
+func _build_gradual_plan(index: int) -> Array[Dictionary]:
+	var plan: Array[Dictionary] = []
+	var remaining: int = int(GRADUAL_ROOM_COUNTS.get(index, 0))
+	var rng := RandomNumberGenerator.new()
+	rng.seed = run_seed ^ ((index + 1) * GRADUAL_SPAWN_SEED_SALT)
+	while remaining > 0:
+		var batch := mini(rng.randi_range(GRADUAL_SPAWN_BATCH_MIN, GRADUAL_SPAWN_BATCH_MAX), remaining)
+		var wave: Array[Dictionary] = []
+		for unused_index in range(batch):
+			wave.append({
+				"model": GRADUAL_SPAWN_MODELS[rng.randi_range(0, GRADUAL_SPAWN_MODELS.size() - 1)],
+				"corner_index": rng.randi_range(0, GRADUAL_SPAWN_CORNERS.size() - 1)
+			})
+		plan.append({
+			"delay": rng.randf_range(GRADUAL_SPAWN_INTERVAL_MIN, GRADUAL_SPAWN_INTERVAL_MAX),
+			"enemies": wave
+		})
+		remaining -= batch
+	return plan
+
+
+func _update_gradual_spawning(delta: float) -> void:
+	if not _is_gradual_room() or game_state != "playing" or loading_overlay.visible:
+		return
+	for index in range(spawn_warnings.size() - 1, -1, -1):
+		var warning: Dictionary = spawn_warnings[index]
+		warning["time_left"] = float(warning["time_left"]) - delta
+		if float(warning["time_left"]) > 0.0:
+			continue
+		var marker: Vector2 = warning["position"]
+		if not _is_spawn_position_safe(marker):
+			var retry_index := _resolve_spawn_corner_index(int(warning["corner_index"]))
+			if retry_index < 0:
+				warning["time_left"] = GRADUAL_SPAWN_WARNING_TIME
+				continue
+			marker = GRADUAL_SPAWN_CORNERS[retry_index]
+			warning["corner_index"] = retry_index
+			warning["position"] = marker
+		_spawn_enemy("stalker", str(warning["model"]), marker)
+		gradual_spawned += 1
+		spawn_warnings.remove_at(index)
+	var available := GRADUAL_SPAWN_CAP - _living_regular_count() - spawn_warnings.size()
+	if gradual_wave_pending.is_empty() and gradual_wave_index < gradual_plan.size() and available > 0:
+		gradual_spawn_timer = maxf(gradual_spawn_timer - delta, 0.0)
+		if gradual_spawn_timer <= 0.0:
+			var wave: Dictionary = gradual_plan[gradual_wave_index]
+			for enemy_data: Dictionary in wave["enemies"]:
+				gradual_wave_pending.append(enemy_data.duplicate())
+			gradual_wave_index += 1
+			gradual_spawn_timer = float(gradual_plan[gradual_wave_index]["delay"]) if gradual_wave_index < gradual_plan.size() else 0.0
+	while not gradual_wave_pending.is_empty() and available > 0:
+		var next_enemy: Dictionary = gradual_wave_pending[0]
+		var resolved_index := _resolve_spawn_corner_index(int(next_enemy["corner_index"]))
+		if resolved_index < 0:
+			break
+		gradual_wave_pending.remove_at(0)
+		var marker: Vector2 = GRADUAL_SPAWN_CORNERS[resolved_index]
+		spawn_warnings.append({
+			"position": marker,
+			"model": next_enemy["model"],
+			"corner_index": resolved_index,
+			"time_left": GRADUAL_SPAWN_WARNING_TIME
+		})
+		available -= 1
+	if not spawn_warnings.is_empty() or not gradual_wave_pending.is_empty():
+		queue_redraw()
+
+
+func _living_regular_count() -> int:
+	var count := 0
+	for enemy in enemies:
+		if is_instance_valid(enemy) and not enemy.defeated_once and not enemy.is_boss and not enemy.is_minion:
+			count += 1
+	return count
+
+
+func _resolve_spawn_corner_index(corner_index: int) -> int:
+	for offset in range(GRADUAL_SPAWN_CORNERS.size()):
+		var candidate_index := posmod(corner_index + offset, GRADUAL_SPAWN_CORNERS.size())
+		var candidate: Vector2 = GRADUAL_SPAWN_CORNERS[candidate_index]
+		if _is_spawn_position_safe(candidate):
+			return candidate_index
+	return -1
+
+
+func _is_spawn_position_safe(spawn_position: Vector2) -> bool:
+	if spawn_position.x < 80.0 + GRADUAL_SPAWN_OBSTACLE_MARGIN or spawn_position.x > 1200.0 - GRADUAL_SPAWN_OBSTACLE_MARGIN:
+		return false
+	if spawn_position.y < 116.0 + GRADUAL_SPAWN_OBSTACLE_MARGIN or spawn_position.y > 644.0 - GRADUAL_SPAWN_OBSTACLE_MARGIN:
+		return false
+	for obstacle_value in active_room.get("obstacles", []):
+		var obstacle: Rect2 = obstacle_value
+		if obstacle.grow(GRADUAL_SPAWN_OBSTACLE_MARGIN).has_point(spawn_position):
+			return false
+	if is_instance_valid(player) and spawn_position.distance_to(player.global_position) < GRADUAL_SPAWN_PLAYER_CLEARANCE:
+		return false
+	return true
+
+
+func _gradual_spawns_complete() -> bool:
+	return gradual_spawned >= gradual_total and spawn_warnings.is_empty() and gradual_wave_pending.is_empty() and gradual_wave_index >= gradual_plan.size()
+
+
+func _enemies_left() -> int:
+	var count := 0
+	if _is_gradual_room():
+		count += maxi(gradual_total - gradual_spawned, 0)
+		for enemy in enemies:
+			if is_instance_valid(enemy) and not enemy.defeated_once and not enemy.is_minion:
+				count += 1
+	else:
+		for enemy in enemies:
+			if is_instance_valid(enemy) and not enemy.defeated_once:
+				count += 1
+	return count
+
+
+func _room_clear_condition_met() -> bool:
+	if _is_gradual_room():
+		if not _gradual_spawns_complete():
+			return false
+		if _living_regular_count() > 0:
+			return false
+		for enemy in enemies:
+			if is_instance_valid(enemy) and not enemy.defeated_once and enemy.is_boss:
+				return false
+		return true
+	return enemies.is_empty()
+
+
+func _check_room_clear() -> void:
+	if game_state != "playing" or not _room_clear_condition_met():
+		return
+	if room_index + 1 >= rooms.size():
+		_finish_boss_room()
+	else:
+		_unlock_door()
+
+
+func _finish_boss_room() -> void:
+	game_state = "victory"
+	if is_instance_valid(player):
+		player.set_physics_process(false)
+	for projectile in projectiles:
+		if is_instance_valid(projectile):
+			projectile.queue_free()
+	projectiles.clear()
+	for enemy in enemies.duplicate():
+		if is_instance_valid(enemy):
+			enemy.queue_free()
+	enemies.clear()
+	reward_panel.visible = false
+	_show_end_screen(true)
+
+
+func _remove_flix_minions() -> void:
+	for enemy in enemies.duplicate():
+		if is_instance_valid(enemy) and enemy.is_minion:
+			enemies.erase(enemy)
+			enemy.queue_free()
 
 
 func _clear_entities() -> void:
@@ -664,6 +1148,11 @@ func _clear_entities() -> void:
 		if is_instance_valid(pickup):
 			pickup.queue_free()
 	pickups.clear()
+	for effect: Dictionary in explosion_effects:
+		var sprite := effect.get("sprite") as Sprite2D
+		if is_instance_valid(sprite):
+			sprite.queue_free()
+	explosion_effects.clear()
 
 
 func _build_room_collision() -> void:
@@ -763,27 +1252,49 @@ func _on_boss_minions_requested(positions: Array[Vector2]) -> void:
 	for position in positions:
 		if living_minions >= 4:
 			return
-		var minion := EnemyActor.new()
-		minion.process_mode = Node.PROCESS_MODE_PAUSABLE
-		minion.configure("stalker", player, "slime")
-		minion.is_minion = true
-		minion.global_position = position
-		minion.fire_requested.connect(_on_enemy_fire)
-		minion.minions_requested.connect(_on_boss_minions_requested)
-		minion.explosion_requested.connect(_on_enemy_explosion)
-		minion.defeated.connect(_on_enemy_defeated)
-		minion.health_changed.connect(_on_enemy_health_changed)
-		add_child(minion)
-		enemies.append(minion)
+		_spawn_enemy("stalker", "slime", position, true)
 		living_minions += 1
 
 
 func _on_enemy_explosion(center: Vector2, radius: float, damage: int, source: Node2D) -> void:
+	_spawn_explosion_effect(center, radius)
 	if is_instance_valid(player) and center.distance_to(player.global_position) <= radius + 13.0:
 		player.take_damage(damage)
 	for enemy in enemies.duplicate():
-		if is_instance_valid(enemy) and enemy != source and not enemy.defeated_once and center.distance_to(enemy.global_position) <= radius + enemy.hit_radius:
+		if is_instance_valid(enemy) and enemy != source and not enemy.defeated_once and enemy.can_take_damage and center.distance_to(enemy.global_position) <= radius + enemy.hit_radius:
 			enemy.take_damage(float(damage))
+
+
+func _spawn_explosion_effect(center: Vector2, radius: float) -> void:
+	var sprite := Sprite2D.new()
+	sprite.name = "BombExplosion"
+	sprite.texture = BOMB_SQUAD_EXPLOSION_TEXTURE
+	sprite.region_enabled = true
+	sprite.region_rect = BOMB_SQUAD_EXPLOSION_FRAMES[0]
+	sprite.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	var peak_size := 1.0
+	for frame: Rect2 in BOMB_SQUAD_EXPLOSION_FRAMES:
+		peak_size = maxf(peak_size, maxf(frame.size.x, frame.size.y))
+	sprite.scale = Vector2.ONE * (radius * 2.0 / peak_size)
+	add_child(sprite)
+	sprite.global_position = center
+	explosion_effects.append({"sprite": sprite, "elapsed": 0.0})
+
+
+func _update_explosion_effects(delta: float) -> void:
+	for index in range(explosion_effects.size() - 1, -1, -1):
+		var effect: Dictionary = explosion_effects[index]
+		var sprite := effect["sprite"] as Sprite2D
+		if not is_instance_valid(sprite):
+			explosion_effects.remove_at(index)
+			continue
+		effect["elapsed"] = float(effect["elapsed"]) + delta
+		var frame_index := int(float(effect["elapsed"]) * BOMB_SQUAD_EXPLOSION_FPS)
+		if frame_index >= BOMB_SQUAD_EXPLOSION_FRAMES.size():
+			sprite.queue_free()
+			explosion_effects.remove_at(index)
+		else:
+			sprite.region_rect = BOMB_SQUAD_EXPLOSION_FRAMES[frame_index]
 
 
 func _spawn_projectile(origin: Vector2, direction: Vector2, speed: float, damage: float, faction: String, color: Color, piercing: bool) -> void:
@@ -797,7 +1308,7 @@ func _spawn_projectile(origin: Vector2, direction: Vector2, speed: float, damage
 
 func _on_player_melee(center: Vector2, direction: Vector2, damage: float, reach: float) -> void:
 	for enemy: EnemyActor in enemies.duplicate():
-		if not is_instance_valid(enemy) or enemy.defeated_once:
+		if not is_instance_valid(enemy) or enemy.defeated_once or not enemy.can_take_damage:
 			continue
 		var to_enemy := enemy.global_position - center
 		var facing := to_enemy.normalized() if to_enemy.length_squared() > 0.001 else direction
@@ -813,26 +1324,14 @@ func _on_enemy_defeated(enemy: Node2D, dna_value: int) -> void:
 	if is_instance_valid(enemy):
 		enemy.queue_free()
 	if was_boss:
+		boss_enemy = null
 		dna += dna_value
+		_remove_flix_minions()
 	else:
 		_add_pickup(death_position, dna_value)
 	if game_state == "playing" and is_instance_valid(player) and player.health > 0 and player.leech_mutation:
 		player.heal(1)
-	if was_boss:
-		for remaining_enemy in enemies.duplicate():
-			if is_instance_valid(remaining_enemy):
-				remaining_enemy.queue_free()
-		enemies.clear()
-		for projectile in projectiles:
-			if is_instance_valid(projectile):
-				projectile.queue_free()
-		projectiles.clear()
-		game_state = "victory"
-		player.set_physics_process(false)
-		reward_panel.visible = false
-		_show_end_screen(true)
-	elif enemies.is_empty() and game_state == "playing":
-		_unlock_door()
+	_check_room_clear()
 	queue_redraw()
 
 
@@ -847,6 +1346,7 @@ func _on_player_health_changed(current: int, maximum: int) -> void:
 
 func _on_player_died() -> void:
 	game_state = "game_over"
+	_reset_gradual_spawning()
 	player.set_physics_process(false)
 	for enemy in enemies:
 		if is_instance_valid(enemy):
@@ -889,7 +1389,7 @@ func _update_projectile_hits() -> void:
 			continue
 		if projectile.faction == "player":
 			for enemy in enemies.duplicate():
-				if not is_instance_valid(enemy) or enemy.defeated_once or projectile.has_hit(enemy.get_instance_id()):
+				if not is_instance_valid(enemy) or enemy.defeated_once or not enemy.can_take_damage or projectile.has_hit(enemy.get_instance_id()):
 					continue
 				if projectile.global_position.distance_to(enemy.global_position) <= projectile.hit_radius + enemy.hit_radius:
 					enemy.take_damage(projectile.damage)
@@ -922,7 +1422,7 @@ func _apply_environmental_damage() -> void:
 	if player.global_position.distance_to(hazard) < radius:
 		player.take_damage(1)
 	for enemy: EnemyActor in enemies.duplicate():
-		if is_instance_valid(enemy) and enemy.global_position.distance_to(hazard) < radius:
+		if is_instance_valid(enemy) and enemy.can_take_damage and enemy.global_position.distance_to(hazard) < radius:
 			enemy.take_damage(1.0)
 
 
@@ -944,42 +1444,133 @@ func _check_door_entry() -> void:
 
 func _show_reward() -> void:
 	game_state = "reward"
+	blood_sip_used = false
 	player.set_physics_process(false)
 	reward_panel.visible = true
-	hud_hint.text = "DOOR REACHED - CHOOSE A MUTATION OR DESCEND"
-	reward_status.text = "DNA: %02d  |  MUTATION SLOTS: %d / 2" % [dna, mutations_purchased]
-	_refresh_mutation_buttons()
+	hud_hint.text = "CHOOSE A MUTATION, SIP BLOOD, OR CONTINUE"
+	_roll_reward_offers()
+	_refresh_reward_buttons()
 	queue_redraw()
 
 
-func _refresh_mutation_buttons() -> void:
-	var slots_full := mutations_purchased >= 2
-	mutation_one_button.disabled = slots_full or dna < DNA_COST or player.spread_mutation
-	mutation_two_button.disabled = slots_full or dna < DNA_COST or player.leech_mutation
-	if player.spread_mutation:
-		mutation_one_button.text = "SPLINTERED BLOOD  |  OWNED"
-	else:
-		mutation_one_button.text = "SPLINTERED BLOOD  |  5 DNA"
-	if player.leech_mutation:
-		mutation_two_button.text = "FLESH KNIT  |  OWNED"
-	else:
-		mutation_two_button.text = "FLESH KNIT  |  5 DNA"
+func _eligible_mutation_ids() -> Array[String]:
+	var eligible: Array[String] = []
+	for mutation_id: String in MUTATION_POOL:
+		if mutation_id in player.owned_mutations:
+			continue
+		var characters: Array = MUTATION_POOL[mutation_id]["characters"]
+		if not (player.character_name in characters):
+			continue
+		eligible.append(mutation_id)
+	return eligible
 
 
-func _purchase_mutation(mutation: String) -> void:
-	if game_state != "reward" or player.global_position.distance_to(DOOR_POSITION) > 48.0 or mutations_purchased >= 2 or dna < DNA_COST:
+func _roll_reward_offers() -> void:
+	offered_mutations.clear()
+	var candidates := _eligible_mutation_ids()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = run_seed ^ ((room_index + 1) * 104729)
+	for index in range(candidates.size() - 1, 0, -1):
+		var swap_index := rng.randi_range(0, index)
+		var held := candidates[index]
+		candidates[index] = candidates[swap_index]
+		candidates[swap_index] = held
+	for index in range(mini(REWARD_OFFER_COUNT, candidates.size())):
+		offered_mutations.append(candidates[index])
+
+
+func _apply_mutation(mutation_id: String) -> void:
+	if mutation_id not in player.owned_mutations:
+		player.owned_mutations.append(mutation_id)
+	var mutation: Dictionary = MUTATION_POOL[mutation_id]
+	match mutation["kind"]:
+		"spread":
+			player.spread_mutation = true
+		"leech":
+			player.leech_mutation = true
+		"bone_plating":
+			player.maximum_health += 1
+			player.heal(1)
+		"quick_nerves":
+			player.move_speed *= 1.15
+		"frenzy":
+			player.attack_speed_multiplier *= 1.2
+
+
+func _refresh_reward_buttons() -> void:
+	reward_status.text = "DNA: %02d  |  MUTATION SLOTS: %d / %d" % [dna, mutations_purchased, MUTATION_SLOT_LIMIT]
+	var slots_full := mutations_purchased >= MUTATION_SLOT_LIMIT
+	for index in range(mutation_buttons.size()):
+		var button := mutation_buttons[index]
+		if index >= offered_mutations.size():
+			button.visible = false
+			button.disabled = true
+			continue
+		var mutation_id := offered_mutations[index]
+		var mutation: Dictionary = MUTATION_POOL[mutation_id]
+		var cost: int = mutation["cost"]
+		button.visible = true
+		button.disabled = slots_full or dna < cost or mutation_id in player.owned_mutations
+		var reason := ""
+		if slots_full:
+			reason = "MUTATION SLOTS FULL"
+		elif mutation_id in player.owned_mutations:
+			reason = "ALREADY OWNED"
+		elif dna < cost:
+			reason = "NOT ENOUGH DNA"
+		var reason_line := reason if not reason.is_empty() else " "
+		button.text = "%s  |  %d DNA\n%s\n%s" % [mutation["name"], cost, mutation["effect"], reason_line]
+	blood_sip_button.disabled = blood_sip_used or player.health >= player.maximum_health or dna < BLOOD_SIP_COST
+	var sip_reason := ""
+	if blood_sip_used:
+		sip_reason = "USED THIS ROOM"
+	elif player.health >= player.maximum_health:
+		sip_reason = "FULL HEALTH"
+	elif dna < BLOOD_SIP_COST:
+		sip_reason = "NOT ENOUGH DNA"
+	var sip_reason_line := sip_reason if not sip_reason.is_empty() else " "
+	blood_sip_button.text = "BLOOD SIP  |  %d DNA\nRestore 1 heart. Uses no mutation slot.\n%s" % [BLOOD_SIP_COST, sip_reason_line]
+	continue_button.disabled = false
+
+
+func _purchase_mutation(mutation_id: String) -> void:
+	if game_state != "reward" or player.global_position.distance_to(DOOR_POSITION) > 48.0:
 		return
-	if mutation == "splinter" and not player.spread_mutation:
-		player.spread_mutation = true
-	elif mutation == "leech" and not player.leech_mutation:
-		player.leech_mutation = true
-	else:
+	if mutation_id not in offered_mutations or mutation_id in player.owned_mutations:
 		return
-	dna -= DNA_COST
+	if mutations_purchased >= MUTATION_SLOT_LIMIT:
+		return
+	var mutation: Dictionary = MUTATION_POOL[mutation_id]
+	var characters: Array = mutation["characters"]
+	if not (player.character_name in characters):
+		return
+	var cost: int = mutation["cost"]
+	if dna < cost:
+		return
+	dna -= cost
 	mutations_purchased += 1
-	reward_status.text = "DNA: %02d  |  MUTATION SLOTS: %d / 2" % [dna, mutations_purchased]
-	_refresh_mutation_buttons()
+	_apply_mutation(mutation_id)
+	offered_mutations.erase(mutation_id)
+	_refresh_reward_buttons()
 	_update_hud()
+
+
+func _purchase_blood_sip() -> void:
+	if game_state != "reward" or player.global_position.distance_to(DOOR_POSITION) > 48.0:
+		return
+	if blood_sip_used or player.health >= player.maximum_health or dna < BLOOD_SIP_COST:
+		return
+	dna -= BLOOD_SIP_COST
+	blood_sip_used = true
+	player.heal(1)
+	_refresh_reward_buttons()
+	_update_hud()
+
+
+func _on_mutation_button_pressed(index: int) -> void:
+	if index < 0 or index >= offered_mutations.size():
+		return
+	_purchase_mutation(offered_mutations[index])
 
 
 func _next_room() -> void:
@@ -1026,7 +1617,7 @@ func _update_hud() -> void:
 	for index in range(player.maximum_health):
 		hearts.append("♥" if index < player.health else "♡")
 	hud_status.text = " ".join(hearts)
-	hud_room.text = "DNA %02d   |   ROOM %d / %d" % [dna, room_index + 1, rooms.size()]
+	hud_room.text = "DNA %02d  |  ROOM %d / %d  |  Enemies left: %d" % [dna, room_index + 1, rooms.size(), _enemies_left()]
 	if boss_enemy != null and is_instance_valid(boss_enemy):
 		hud_hint.text = "THE GUARDIAN READIES ITS NEXT ATTACK"
 	elif game_state == "playing":

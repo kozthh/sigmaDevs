@@ -8,6 +8,20 @@ signal died
 const ARENA_MIN := Vector2(80.0, 115.0)
 const ARENA_MAX := Vector2(1200.0, 645.0)
 const CHARACTER_SHEET := preload("res://assets/models/characters/the_fused.png")
+const CHARACTER_CELL_SIZE := Vector2(160.0, 160.0)
+const CHARACTER_FRAME_OFFSET := Vector2(1.0, 20.0)
+const CHARACTER_FRAME_SIZE := Vector2(158.0, 139.0)
+const CHARACTER_ANIMATION_STARTS := {
+	"idle": Vector2i(0, 0),
+	"walk_down": Vector2i(4, 0),
+	"walk_left": Vector2i(0, 1),
+	"walk_right": Vector2i(4, 1),
+	"walk_up": Vector2i(0, 2),
+	"shoot": Vector2i(4, 2),
+	"dash": Vector2i(0, 3),
+	"hurt": Vector2i(4, 3),
+	"death": Vector2i(0, 4)
+}
 
 var character_name := "The Fused"
 var move_speed := 235.0
@@ -20,6 +34,8 @@ var invulnerability_time := 0.0
 var swing_time := 0.0
 var spread_mutation := false
 var leech_mutation := false
+var owned_mutations: Array[String] = []
+var attack_speed_multiplier := 1.0
 var aim_direction := Vector2.RIGHT
 var shot_color := Color("#ff4057")
 var melee_damage := 1.0
@@ -35,6 +51,8 @@ func configure(character: String) -> void:
 	swing_time = 0.0
 	spread_mutation = false
 	leech_mutation = false
+	owned_mutations.clear()
+	attack_speed_multiplier = 1.0
 	if character == "The Ripper":
 		move_speed = 185.0
 		base_damage = 1.65
@@ -105,28 +123,27 @@ func _physics_process(delta: float) -> void:
 
 func _make_character_frames() -> SpriteFrames:
 	var sprite_frames := SpriteFrames.new()
-	var animation_regions := {
-		"idle": Vector2i(0, 0),
-		"walk_down": Vector2i(4, 0),
-		"walk_left": Vector2i(0, 1),
-		"walk_right": Vector2i(4, 1),
-		"walk_up": Vector2i(0, 2),
-		"shoot": Vector2i(4, 2),
-		"dash": Vector2i(0, 3),
-		"hurt": Vector2i(4, 3),
-		"death": Vector2i(0, 4)
-	}
-	for animation_name in animation_regions:
+	for animation_name in CHARACTER_ANIMATION_STARTS:
 		sprite_frames.add_animation(animation_name)
 		sprite_frames.set_animation_speed(animation_name, 8.0)
 		sprite_frames.set_animation_loop(animation_name, animation_name != "death")
-		var start: Vector2i = animation_regions[animation_name]
+		var start: Vector2i = CHARACTER_ANIMATION_STARTS[animation_name]
 		for frame_index in range(4):
-			var atlas_texture := AtlasTexture.new()
-			atlas_texture.atlas = CHARACTER_SHEET
-			atlas_texture.region = Rect2((start.x + frame_index) * 160.0 + 1.0, start.y * 160.0 + 20.0, 158.0, 139.0)
-			sprite_frames.add_frame(animation_name, atlas_texture)
+			sprite_frames.add_frame(animation_name, atlas_frame(CHARACTER_SHEET, character_frame_region(start, frame_index)))
 	return sprite_frames
+
+
+static func atlas_frame(sheet: Texture2D, region: Rect2) -> AtlasTexture:
+	var atlas_texture := AtlasTexture.new()
+	atlas_texture.atlas = sheet
+	atlas_texture.region = region
+	return atlas_texture
+
+
+static func character_frame_region(start: Vector2i, frame_index: int) -> Rect2:
+	var origin := Vector2(float(start.x), float(start.y)) * CHARACTER_CELL_SIZE + CHARACTER_FRAME_OFFSET
+	origin.x += float(frame_index) * CHARACTER_CELL_SIZE.x
+	return Rect2(origin, CHARACTER_FRAME_SIZE)
 
 
 func _update_character_animation(movement: Vector2) -> void:
@@ -145,7 +162,7 @@ func _update_character_animation(movement: Vector2) -> void:
 
 
 func _attack_ranged() -> void:
-	primary_cooldown = 0.24
+	primary_cooldown = 0.24 / attack_speed_multiplier
 	var directions: Array[Vector2] = []
 	if spread_mutation:
 		directions.append(aim_direction.rotated(-0.2))
@@ -158,9 +175,10 @@ func _attack_ranged() -> void:
 
 
 func _attack_melee(damage: float, reach: float) -> void:
-	primary_cooldown = 0.58 if character_name == "The Ripper" else primary_cooldown
-	secondary_cooldown = 0.48
-	swing_time = 0.18
+	if character_name == "The Ripper":
+		primary_cooldown = 0.58 / attack_speed_multiplier
+	secondary_cooldown = 0.48 / attack_speed_multiplier
+	swing_time = 0.18 / attack_speed_multiplier
 	melee_requested.emit(global_position, aim_direction, damage, reach)
 
 

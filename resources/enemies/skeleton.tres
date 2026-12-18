@@ -1,0 +1,13 @@
+[gd_resource type="Resource" script_class="EnemyData" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://scripts/enemy/enemy_data.gd" id="1_data"]
+[ext_resource type="Script" path="res://scripts/enemy/brains/skeleton_brain.gd" id="2_brain"]
+
+[resource]
+script = ExtResource("1_data")
+model_kind = "skeleton"
+brain_script = ExtResource("2_brain")
+maximum_health = 5.0
+movement_speed = 66.0
+hit_radius = 17.0
+attack_cooldown = 1.15

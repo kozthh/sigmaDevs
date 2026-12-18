@@ -1,7 +1,8 @@
 extends Node2D
 
 const PlayerActor = preload("res://scripts/player.gd")
-const EnemyActor = preload("res://scripts/enemy.gd")
+const EnemyScene = preload("res://scenes/enemy.tscn")
+const EnemyActorScript = preload("res://scripts/enemy.gd")
 const ProjectileActor = preload("res://scripts/projectile.gd")
 const DnaPickup = preload("res://scripts/dna_pickup.gd")
 const RoomLayouts = preload("res://scripts/room_layouts.gd")
@@ -14,8 +15,8 @@ const HOME_PREVIEW_FRAME_COUNT := 8
 const HOME_PREVIEW_DISPLAY_SIZE := Vector2(336.0, 378.0)
 const HOME_PREVIEW_FPS := 8.0
 const MENU_PREVIEW_TINT := Color("#ffb08a")
-const MENU_PLAY_HOTSPOT := Rect2(74.0, 366.0, 236.0, 48.0)
-const MENU_CHARACTERS_HOTSPOT := Rect2(74.0, 445.0, 236.0, 53.0)
+const MENU_PLAY_HOTSPOT := Rect2(78.0, 372.0, 226.0, 56.0)
+const MENU_CHARACTERS_HOTSPOT := Rect2(78.0, 448.0, 226.0, 54.0)
 
 const ARENA := Rect2(64.0, 100.0, 1152.0, 560.0)
 const DOOR_POSITION := Vector2(640.0, 128.0)
@@ -93,7 +94,7 @@ const BOMB_SQUAD_EXPLOSION_FPS := 18.0
 
 var game_state := "menu"
 var player: PlayerActor
-var enemies: Array[EnemyActor] = []
+var enemies: Array[EnemyActorScript] = []
 var projectiles: Array[ProjectileActor] = []
 var pickups: Array[DnaPickup] = []
 var rooms: Array[Dictionary] = []
@@ -139,7 +140,7 @@ var continue_button: Button
 var end_title: Label
 var end_body: Label
 var menu_music: AudioStreamPlayer
-var boss_enemy: EnemyActor
+var boss_enemy: EnemyActorScript
 var gradual_total := 0
 var gradual_spawned := 0
 var gradual_plan: Array[Dictionary] = []
@@ -932,8 +933,8 @@ func _load_room(index: int) -> void:
 	queue_redraw()
 
 
-func _spawn_enemy(kind: String, model: String, spawn_position: Vector2, as_minion: bool = false) -> EnemyActor:
-	var enemy := EnemyActor.new()
+func _spawn_enemy(kind: String, model: String, spawn_position: Vector2, as_minion: bool = false) -> EnemyActorScript:
+	var enemy := EnemyScene.instantiate() as EnemyActorScript
 	enemy.process_mode = Node.PROCESS_MODE_PAUSABLE
 	enemy.configure(kind, player, model)
 	enemy.set_room_obstacles(active_room.get("obstacles", []))
@@ -1307,7 +1308,7 @@ func _spawn_projectile(origin: Vector2, direction: Vector2, speed: float, damage
 
 
 func _on_player_melee(center: Vector2, direction: Vector2, damage: float, reach: float) -> void:
-	for enemy: EnemyActor in enemies.duplicate():
+	for enemy: EnemyActorScript in enemies.duplicate():
 		if not is_instance_valid(enemy) or enemy.defeated_once or not enemy.can_take_damage:
 			continue
 		var to_enemy := enemy.global_position - center
@@ -1319,7 +1320,7 @@ func _on_player_melee(center: Vector2, direction: Vector2, damage: float, reach:
 func _on_enemy_defeated(enemy: Node2D, dna_value: int) -> void:
 	var was_boss := enemy == boss_enemy
 	var death_position := enemy.global_position
-	if enemy is EnemyActor:
+	if enemy is EnemyActorScript:
 		enemies.erase(enemy)
 	if is_instance_valid(enemy):
 		enemy.queue_free()
@@ -1406,7 +1407,7 @@ func _update_projectile_hits() -> void:
 func _check_enemy_contact() -> void:
 	if player == null or not is_instance_valid(player):
 		return
-	for enemy: EnemyActor in enemies:
+	for enemy: EnemyActorScript in enemies:
 		if is_instance_valid(enemy) and not enemy.defeated_once and enemy.can_damage_contact and player.global_position.distance_to(enemy.global_position) <= enemy.hit_radius + 14.0:
 			player.take_damage(1)
 
@@ -1421,7 +1422,7 @@ func _apply_environmental_damage() -> void:
 		return
 	if player.global_position.distance_to(hazard) < radius:
 		player.take_damage(1)
-	for enemy: EnemyActor in enemies.duplicate():
+	for enemy: EnemyActorScript in enemies.duplicate():
 		if is_instance_valid(enemy) and enemy.can_take_damage and enemy.global_position.distance_to(hazard) < radius:
 			enemy.take_damage(1.0)
 
@@ -1617,7 +1618,7 @@ func _update_hud() -> void:
 	for index in range(player.maximum_health):
 		hearts.append("♥" if index < player.health else "♡")
 	hud_status.text = " ".join(hearts)
-	hud_room.text = "DNA %02d  |  ROOM %d / %d  |  Enemies left: %d" % [dna, room_index + 1, rooms.size(), _enemies_left()]
+	hud_room.text = "DNA %02d  |  ROOM %d / %d" % [dna, room_index + 1, rooms.size()]
 	if boss_enemy != null and is_instance_valid(boss_enemy):
 		hud_hint.text = "THE GUARDIAN READIES ITS NEXT ATTACK"
 	elif game_state == "playing":

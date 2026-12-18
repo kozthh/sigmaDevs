@@ -1,7 +1,15 @@
 extends SceneTree
 
 const RoomLayouts = preload("res://scripts/room_layouts.gd")
-const EnemyActor = preload("res://scripts/enemy.gd")
+const EnemyScene = preload("res://scenes/enemy.tscn")
+const EnemyActorScript = preload("res://scripts/enemy.gd")
+const EnemyBrainScript = preload("res://scripts/enemy/brains/enemy_brain.gd")
+const EnemyVisualsScript = preload("res://scripts/enemy/components/enemy_visuals.gd")
+const SlimeBrainScript = preload("res://scripts/enemy/brains/slime_brain.gd")
+const SkeletonBrainScript = preload("res://scripts/enemy/brains/skeleton_brain.gd")
+const WormBrainScript = preload("res://scripts/enemy/brains/worm_brain.gd")
+const BombSquadBrainScript = preload("res://scripts/enemy/brains/bomb_squad_brain.gd")
+const FlixBrainScript = preload("res://scripts/enemy/brains/flix_brain.gd")
 
 
 func _initialize() -> void:
@@ -147,8 +155,11 @@ func _run_smoke_test() -> void:
 	if spitter == null:
 		_fail("A standard room should include a telegraphed ranged enemy.")
 		return
+	if spitter.get("show_health_bar"):
+		_fail("Regular enemies should not show health bars.")
+		return
 	var player_model := game.get("player").get_node_or_null("CharacterModel") as AnimatedSprite2D
-	var enemy_model := spitter.get_node_or_null("ModelSprite") as Sprite2D
+	var enemy_model := spitter.get_node_or_null("Visuals/ModelSprite") as Sprite2D
 	if player_model == null or not player_model.sprite_frames.has_animation("walk_left"):
 		_fail("The player should use the supplied character spritesheet.")
 		return
@@ -163,10 +174,11 @@ func _run_smoke_test() -> void:
 	if enemy_image == null or enemy_image.is_empty() or enemy_image.get_pixel(0, 0).a > 0.0:
 		_fail("Enemy artwork should keep its background transparent instead of showing a rectangular sprite box.")
 		return
-	spitter.set("attack_cooldown", 0.0)
+	var spitter_brain := spitter.get_node("Brain")
+	spitter_brain.set("attack_cooldown", 0.0)
 	await physics_frame
 	await physics_frame
-	if spitter.get("telegraph_time") <= 0.0:
+	if spitter_brain.get("telegraph_time") <= 0.0:
 		_fail("The spitter should telegraph before firing.")
 		return
 
@@ -476,7 +488,7 @@ func _run_smoke_test() -> void:
 			_fail("Every room must have an enemy or the guardian.")
 			return
 		for enemy: Node in active_enemies:
-			var room_model := enemy.get_node_or_null("ModelSprite") as Sprite2D
+			var room_model := enemy.get_node_or_null("Visuals/ModelSprite") as Sprite2D
 			if room_model == null or room_model.texture == null:
 				_fail("Every room enemy should use an imported model image.")
 				return
@@ -491,6 +503,9 @@ func _run_smoke_test() -> void:
 			if guardian.get("model_kind") != "flix":
 				_fail("The floor guardian should use Flix's supplied boss artwork.")
 				return
+			if not guardian.get("show_health_bar"):
+				_fail("The floor guardian should show its health bar.")
+				return
 			if not _living_regulars(game).is_empty():
 				_fail("Room 4 should start with Flix alone and spawn its regular enemies gradually.")
 				return
@@ -498,10 +513,14 @@ func _run_smoke_test() -> void:
 				_fail("Room 4 should schedule exactly twenty regular enemies alongside Flix.")
 				return
 			game.call("_update_hud")
-			if not str(game.get("hud_room").text).contains("Enemies left: 21"):
-				_fail("Room 4's HUD should include the unspawned quota plus the living guardian.")
+			if int(game.call("_enemies_left")) != 21:
+				_fail("Room 4's enemy count should include the unspawned quota plus the living guardian.")
 				return
-			guardian.call("_fire_flix_scream", false)
+			if str(game.get("hud_room").text).contains("Enemies left"):
+				_fail("The HUD should not display an enemy counter.")
+				return
+			var guardian_brain := guardian.get_node("Brain") as FlixBrainScript
+			guardian_brain.fire_flix_scream(false)
 			if game.get("projectiles").size() != 8:
 				_fail("Flix's scream should send a readable eight-shot wave.")
 				return
@@ -509,23 +528,23 @@ func _run_smoke_test() -> void:
 				shot.queue_free()
 			game.get("projectiles").clear()
 			guardian.set("health", guardian.get("maximum_health") * 0.49)
-			guardian.call("_fire_flix_scream", true)
+			guardian_brain.fire_flix_scream(true)
 			if game.get("projectiles").size() != 12:
 				_fail("Flix's enraged scream should send a faster twelve-shot wave.")
 				return
 			for shot: Node in game.get("projectiles").duplicate():
 				shot.queue_free()
 			game.get("projectiles").clear()
-			guardian.set("boss_attack_index", 1)
-			guardian.set("attack_state", "idle")
-			guardian.set("attack_cooldown", 0.0)
-			guardian.set("telegraph_time", 0.0)
-			guardian.call("_process_flix", 0.0, Vector2.RIGHT, 200.0)
-			if not is_equal_approx(float(guardian.get("telegraph_time")), 0.62):
+			guardian_brain.boss_attack_index = 1
+			guardian_brain.phase = FlixBrainScript.Phase.READY
+			guardian_brain.attack_cooldown = 0.0
+			guardian_brain.telegraph_time = 0.0
+			guardian_brain.tick(0.0, Vector2.RIGHT, 200.0)
+			if not is_equal_approx(guardian_brain.telegraph_time, 0.62):
 				_fail("Flix should use faster enraged telegraph timing below half health.")
 				return
-			guardian.call("_process_flix", 0.63, Vector2.RIGHT, 200.0)
-			if guardian.get("attack_state") == "lunge" or guardian.get("boss_attack_index") != 0:
+			guardian_brain.tick(0.63, Vector2.RIGHT, 200.0)
+			if guardian_brain.phase != FlixBrainScript.Phase.READY or guardian_brain.boss_attack_index != 0:
 				_fail("Flix should rotate between scream ring and slime summons without lunging.")
 				return
 			var summons: Array[Vector2] = [Vector2(510.0, 330.0), Vector2(770.0, 330.0)]
@@ -542,8 +561,11 @@ func _run_smoke_test() -> void:
 				_fail("Flix summons should remain capped at four living minions.")
 				return
 			game.call("_update_hud")
-			if int(game.get("gradual_spawned")) != 0 or not str(game.get("hud_room").text).contains("Enemies left: 21"):
-				_fail("Flix's summoned slimes must not count toward room 4's quota or HUD.")
+			if int(game.get("gradual_spawned")) != 0 or int(game.call("_enemies_left")) != 21:
+				_fail("Flix's summoned slimes must not count toward room 4's quota or enemy count.")
+				return
+			if str(game.get("hud_room").text).contains("Enemies left"):
+				_fail("The HUD should not display an enemy counter.")
 				return
 			var plan_size: int = (game.get("gradual_plan") as Array).size()
 			var saved_spawned: int = int(game.get("gradual_spawned"))
@@ -574,8 +596,11 @@ func _run_smoke_test() -> void:
 				_fail("Flix's summoned slimes should be removed when Flix dies.")
 				return
 			game.call("_update_hud")
-			if not str(game.get("hud_room").text).contains("Enemies left: 20"):
-				_fail("Unspawned regular enemies should remain in the HUD after Flix dies.")
+			if int(game.call("_enemies_left")) != 20:
+				_fail("Unspawned regular enemies should remain in the enemy count after Flix dies.")
+				return
+			if str(game.get("hud_room").text).contains("Enemies left"):
+				_fail("The HUD should not display an enemy counter.")
 				return
 			if not await _drain_gradual_room(game):
 				return
@@ -614,14 +639,14 @@ func _run_smoke_test() -> void:
 	for model_kind in ["fly", "slime", "skeleton", "worm", "bomb_squad"]:
 		if tested_archetypes.has(model_kind):
 			continue
-		var probe_enemy := EnemyActor.new()
+		var probe_enemy := EnemyScene.instantiate() as EnemyActorScript
 		probe_enemy.configure("stalker", player, model_kind)
 		probe_enemy.set_room_obstacles(game.get("active_room").get("obstacles", []))
 		probe_enemy.global_position = Vector2(640.0, 520.0)
 		game.add_child(probe_enemy)
 		await process_frame
 		probe_enemy.set_physics_process(false)
-		var probe_sprite := probe_enemy.get_node_or_null("ModelSprite") as Sprite2D
+		var probe_sprite := probe_enemy.get_node_or_null("Visuals/ModelSprite") as Sprite2D
 		if probe_sprite == null or probe_sprite.texture == null:
 			_fail("Every common enemy archetype should use an imported model image.")
 			return
@@ -693,37 +718,39 @@ func _run_smoke_test() -> void:
 
 
 func _test_enemy_archetype(game: Node, player: Node2D, enemy: Node, model_kind: String) -> bool:
-	var room_model := enemy.get_node_or_null("ModelSprite") as Sprite2D
+	var room_model := enemy.get_node_or_null("Visuals/ModelSprite") as Sprite2D
 	if room_model == null or room_model.texture == null:
 		_fail("Every room enemy should use an imported model image.")
 		return false
 	if not _verify_enemy_walk_animation(enemy, room_model):
 		_fail("Animated enemies should advance walking spritesheet frames when moving.")
 		return false
+	var brain := enemy.get_node("Brain") as EnemyBrainScript
 	match model_kind:
 		"fly":
-			enemy.set("attack_state", "idle")
-			enemy.set("telegraph_time", 0.0)
-			enemy.set("attack_cooldown", 0.0)
-			enemy.call("_process_fly", 0.6, Vector2.RIGHT, 200.0)
-			if enemy.get("attack_state") != "idle" or enemy.get("telegraph_time") > 0.0 or not enemy.get("velocity").is_equal_approx(Vector2.RIGHT * float(enemy.get("movement_speed"))):
+			brain.telegraph_time = 0.0
+			brain.attack_cooldown = 0.0
+			brain.tick(0.6, Vector2.RIGHT, 200.0)
+			if brain.telegraph_time > 0.0 or not enemy.get("velocity").is_equal_approx(Vector2.RIGHT * float(enemy.get("movement_speed"))):
 				_fail("Infected flies should chase at base speed without diving.")
 				return false
 		"slime":
-			enemy.set("attack_state", "idle")
-			enemy.set("telegraph_time", 0.0)
-			enemy.set("attack_cooldown", 0.0)
-			enemy.call("_process_slime", 0.4, Vector2.RIGHT, 200.0)
-			if enemy.get("attack_state") != "hop":
+			var slime_brain := brain as SlimeBrainScript
+			slime_brain.state = SlimeBrainScript.State.IDLE
+			slime_brain.telegraph_time = 0.0
+			slime_brain.attack_cooldown = 0.0
+			slime_brain.tick(0.4, Vector2.RIGHT, 200.0)
+			if slime_brain.state != SlimeBrainScript.State.HOP:
 				_fail("Infected slimes should telegraph and hop at the player.")
 				return false
 		"skeleton":
 			var projectile_count_before: int = game.get("projectiles").size()
-			enemy.set("attack_state", "idle")
-			enemy.set("telegraph_time", 0.0)
-			enemy.set("attack_cooldown", 0.0)
-			enemy.call("_process_skeleton", 0.7, Vector2.RIGHT, 300.0)
-			enemy.call("_process_skeleton", 0.7, Vector2.RIGHT, 300.0)
+			var skeleton_brain := brain as SkeletonBrainScript
+			skeleton_brain.state = SkeletonBrainScript.State.IDLE
+			skeleton_brain.telegraph_time = 0.0
+			skeleton_brain.attack_cooldown = 0.0
+			skeleton_brain.tick(0.7, Vector2.RIGHT, 300.0)
+			skeleton_brain.tick(0.7, Vector2.RIGHT, 300.0)
 			if game.get("projectiles").size() != projectile_count_before + 3:
 				_fail("Bone skeletons should throw a three-bone spread after telegraphing.")
 				return false
@@ -731,16 +758,17 @@ func _test_enemy_archetype(game: Node, player: Node2D, enemy: Node, model_kind: 
 				shot.queue_free()
 			game.get("projectiles").clear()
 		"worm":
-			enemy.set("attack_state", "idle")
-			enemy.set("telegraph_time", 0.0)
-			enemy.set("attack_cooldown", 0.0)
-			enemy.call("_process_worm", 0.1, Vector2.RIGHT, 200.0)
-			if enemy.get("attack_state") != "windup" or enemy.get("telegraph_time") <= 0.0:
+			var worm_brain := brain as WormBrainScript
+			worm_brain.state = WormBrainScript.State.IDLE
+			worm_brain.telegraph_time = 0.0
+			worm_brain.attack_cooldown = 0.0
+			worm_brain.tick(0.1, Vector2.RIGHT, 200.0)
+			if worm_brain.state != WormBrainScript.State.WINDUP or worm_brain.telegraph_time <= 0.0:
 				_fail("Infected worms should telegraph before going underground.")
 				return false
-			enemy.call("_process_worm", 0.6, Vector2.RIGHT, 200.0)
-			enemy.call("_process_worm", 0.5, Vector2.RIGHT, 200.0)
-			if enemy.get("attack_state") != "tunnel" or enemy.get("can_damage_contact") or enemy.get("can_take_damage") or enemy.get("collision_mask") != 0:
+			worm_brain.tick(0.6, Vector2.RIGHT, 200.0)
+			worm_brain.tick(0.5, Vector2.RIGHT, 200.0)
+			if worm_brain.state != WormBrainScript.State.TUNNEL or enemy.get("can_damage_contact") or enemy.get("can_take_damage") or enemy.get("collision_mask") != 0:
 				_fail("Tunneling worms should pass under obstacles without taking or dealing contact damage.")
 				return false
 			var worm_health_underground: float = enemy.get("health")
@@ -751,8 +779,8 @@ func _test_enemy_archetype(game: Node, player: Node2D, enemy: Node, model_kind: 
 			var room_obstacles_for_worm: Array = game.get("active_room").get("obstacles")
 			if not room_obstacles_for_worm.is_empty():
 				enemy.global_position = (room_obstacles_for_worm[0] as Rect2).get_center()
-			enemy.call("_process_worm", 1.0, Vector2.RIGHT, 200.0)
-			if enemy.get("attack_state") != "emerge_warn":
+			worm_brain.tick(1.0, Vector2.RIGHT, 200.0)
+			if worm_brain.state != WormBrainScript.State.EMERGE_WARN:
 				_fail("Tunneling worms should lock an emerge point and warn before surfacing.")
 				return false
 			var emerge_point: Vector2 = enemy.get("emerge_point")
@@ -764,20 +792,21 @@ func _test_enemy_archetype(game: Node, player: Node2D, enemy: Node, model_kind: 
 			if emerge_point.x < 80.0 + worm_radius or emerge_point.x > 1200.0 - worm_radius or emerge_point.y < 116.0 + worm_radius or emerge_point.y > 644.0 - worm_radius:
 				_fail("Worms must never surface inside a wall or outside the room.")
 				return false
-			enemy.call("_process_worm", 0.5, Vector2.RIGHT, 200.0)
-			if enemy.get("attack_state") != "emerge" or not enemy.get("can_damage_contact") or not enemy.get("can_take_damage") or enemy.get("collision_mask") != 2:
+			worm_brain.tick(0.5, Vector2.RIGHT, 200.0)
+			if worm_brain.state != WormBrainScript.State.EMERGE or not enemy.get("can_damage_contact") or not enemy.get("can_take_damage") or enemy.get("collision_mask") != 2:
 				_fail("Worms surfacing at their emerge point should restore collision and damage states.")
 				return false
-			enemy.call("_process_worm", 0.5, Vector2.RIGHT, 200.0)
-			if enemy.get("attack_state") != "recover":
+			worm_brain.tick(0.5, Vector2.RIGHT, 200.0)
+			if worm_brain.state != WormBrainScript.State.RECOVER:
 				_fail("Worms should recover after surfacing.")
 				return false
 		"bomb_squad":
-			enemy.set("attack_state", "idle")
-			enemy.set("telegraph_time", 0.0)
-			enemy.set("attack_cooldown", 0.0)
-			enemy.call("_process_bomb_squad", 0.1, Vector2.RIGHT, 120.0)
-			if enemy.get("attack_state") != "windup" or enemy.get("telegraph_time") <= 0.0 or not enemy.get("velocity").is_equal_approx(Vector2.RIGHT * float(enemy.get("movement_speed"))):
+			var bomb_brain := brain as BombSquadBrainScript
+			bomb_brain.state = BombSquadBrainScript.State.IDLE
+			bomb_brain.telegraph_time = 0.0
+			bomb_brain.attack_cooldown = 0.0
+			bomb_brain.tick(0.1, Vector2.RIGHT, 120.0)
+			if bomb_brain.state != BombSquadBrainScript.State.WINDUP or bomb_brain.telegraph_time <= 0.0 or not enemy.get("velocity").is_equal_approx(Vector2.RIGHT * float(enemy.get("movement_speed"))):
 				_fail("Bomb Squad enemies should approach at base speed and telegraph before exploding.")
 				return false
 			var health_before_blast: int = player.get("health")
@@ -790,8 +819,8 @@ func _test_enemy_archetype(game: Node, player: Node2D, enemy: Node, model_kind: 
 				return false
 			player.set("health", health_before_blast)
 			player.set("invulnerability_time", invulnerability_before_blast)
-			enemy.call("_process_bomb_squad", 0.8, Vector2.RIGHT, 120.0)
-			if not enemy.get("defeated_once") or enemy.get("attack_state") == "rush":
+			bomb_brain.tick(0.8, Vector2.RIGHT, 120.0)
+			if not enemy.get("defeated_once"):
 				_fail("Bomb Squad enemies should detonate after their telegraph without rushing.")
 				return false
 	return true
@@ -811,8 +840,11 @@ func _run_gradual_regular_room_test(game: Node, player: Node2D) -> bool:
 		_fail("The third room's exit should stay closed until its quota is spawned and killed.")
 		return false
 	game.call("_update_hud")
-	if not str(game.get("hud_room").text).contains("Enemies left: 15"):
-		_fail("The HUD should start the third room at fifteen enemies left.")
+	if int(game.call("_enemies_left")) != 15:
+		_fail("The third room should start at fifteen enemies left.")
+		return false
+	if str(game.get("hud_room").text).contains("Enemies left"):
+		_fail("The HUD should not display an enemy counter.")
 		return false
 	var plan: Array = game.get("gradual_plan")
 	var plan_total := 0
@@ -919,8 +951,11 @@ func _run_gradual_regular_room_test(game: Node, player: Node2D) -> bool:
 		_fail("The third room should open its door once all fifteen spawned enemies are dead.")
 		return false
 	game.call("_update_hud")
-	if not str(game.get("hud_room").text).contains("Enemies left: 0"):
-		_fail("The third room's HUD should reach zero enemies left when cleared.")
+	if int(game.call("_enemies_left")) != 0:
+		_fail("The third room's enemy count should reach zero when cleared.")
+		return false
+	if str(game.get("hud_room").text).contains("Enemies left"):
+		_fail("The HUD should not display an enemy counter.")
 		return false
 	return true
 
@@ -979,19 +1014,29 @@ func _is_gradual_spawn_position(game: Node, player: Node2D, spawn_position: Vect
 func _verify_enemy_walk_animation(enemy: Node, room_model: Sprite2D) -> bool:
 	if not room_model.region_enabled:
 		return false
-	enemy.set("animation_name", "idle")
-	enemy.set("animation_timer", 0.0)
-	enemy.set("hurt_anim_time", 0.0)
-	enemy.set("attack_state", "idle")
-	enemy.set("telegraph_time", 0.0)
-	enemy.set("velocity", Vector2(66.0, 0.0))
-	enemy.call("_update_enemy_animation", 0.016)
+	var visuals := enemy.get_node("Visuals") as EnemyVisualsScript
+	var brain := enemy.get_node("Brain") as EnemyBrainScript
+	visuals.animation_name = "idle"
+	visuals.animation_timer = 0.0
+	visuals.hurt_anim_time = 0.0
+	brain.telegraph_time = 0.0
+	brain.boss_attack_index = 0
+	if brain is SlimeBrainScript:
+		(brain as SlimeBrainScript).state = SlimeBrainScript.State.IDLE
+	elif brain is SkeletonBrainScript:
+		(brain as SkeletonBrainScript).state = SkeletonBrainScript.State.IDLE
+	elif brain is WormBrainScript:
+		(brain as WormBrainScript).state = WormBrainScript.State.IDLE
+	elif brain is BombSquadBrainScript:
+		(brain as BombSquadBrainScript).state = BombSquadBrainScript.State.IDLE
+	elif brain is FlixBrainScript:
+		(brain as FlixBrainScript).phase = FlixBrainScript.Phase.READY
+	visuals.update_animation(0.016, Vector2(66.0, 0.0))
 	var first_walk_rect: Rect2 = room_model.region_rect
-	if enemy.get("animation_name") != "walk":
+	if visuals.animation_name != "walk":
 		return false
-	enemy.call("_update_enemy_animation", 0.15)
+	visuals.update_animation(0.15, Vector2(66.0, 0.0))
 	var second_walk_rect: Rect2 = room_model.region_rect
-	enemy.set("velocity", Vector2.ZERO)
 	return second_walk_rect != first_walk_rect
 
 
